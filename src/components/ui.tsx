@@ -287,8 +287,11 @@ export const labelClass = 'grid gap-2 text-[11px] font-extrabold uppercase track
 /** Counts up from `from` to `to` once, ease-in-out, starting after `delay` ms. */
 /** A sponsor's logo, the transparent file as supplied, like a shirt badge. */
 export const SponsorPatch: React.FC<{ sponsor: Sponsor; height?: number; className?: string }> = ({ sponsor, height = 28, className = '' }) => (
-  <span className={`inline-grid flex-none place-items-center ${className}`} style={{ height }} title={sponsor.name}>
-    <img src={sponsor.logo} alt={sponsor.name} className="block h-full w-auto" draggable={false} />
+  <span className={`inline-flex max-w-full flex-none items-center justify-center ${className}`} style={{ height }} title={sponsor.name}>
+    {/* Sized in pixels on the image itself: a percentage height inside an
+        auto-sized track does not resolve in Safari, and the logo then renders
+        at its full 480px file size. */}
+    <img src={sponsor.logo} alt={sponsor.name} className="block w-auto max-w-full object-contain" style={{ height, maxHeight: height }} draggable={false} />
   </span>
 );
 

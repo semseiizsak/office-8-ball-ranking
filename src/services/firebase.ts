@@ -58,6 +58,7 @@ import {
   CHALLENGE_EXPIRY_HOURS,
   IMPLICIT_SEASON,
   seasonDocId,
+  defaultSeasonEnd,
   callsOpen,
 } from '../utils/league';
 import { JACKPOT_ENTRY } from '../utils/chips';
@@ -1429,7 +1430,7 @@ export async function startNewSeason(params: {
       name: `Season ${params.current.number + 1}`,
       startedAt: endedAt,
       endedAt: null,
-      endsAt: null,
+      endsAt: defaultSeasonEnd(endedAt),
       startingElo,
       standings: [],
       titles: [],

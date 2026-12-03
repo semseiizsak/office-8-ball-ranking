@@ -48,6 +48,20 @@ export const IMPLICIT_SEASON: Season = {
   titles: [],
 };
 
+/**
+ * When a season that opens at `startedAt` closes on its own: 17:00 on the last
+ * weekday of the month it is played in. A season opened in the last days of a
+ * month (the previous one closing on its final working day) belongs to the
+ * month after. Every new season gets this deadline, so a season can no longer
+ * run on for ever because nobody remembered to set one.
+ */
+export function defaultSeasonEnd(startedAt: number): number {
+  const anchor = new Date(startedAt + 7 * DAY_MS);
+  const end = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0, 17, 0, 0, 0);
+  while (end.getDay() === 0 || end.getDay() === 6) end.setDate(end.getDate() - 1);
+  return end.getTime();
+}
+
 /** Deterministic document id for a season, so a close can never run twice. */
 export const seasonDocId = (number: number): string => `season-${number}`;
 
