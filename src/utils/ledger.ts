@@ -1,6 +1,6 @@
-import { Challenge, MatchRecord, Player, Season } from '../types';
+import { DoublesMatchRecord, Challenge, MatchRecord, Player, Season } from '../types';
 import { ChipsState, GRANTS, JACKPOT_ENTRY, costOf, hasJackpotEntry } from './chips';
-import { CHALLENGE_REWARD, MATCH_COINS, MATCH_COINS_FROM, STREAK_FROM, seasonPrizes, weekProgress } from './coins';
+import { doublesCoinsFor, CHALLENGE_REWARD, MATCH_COINS, MATCH_COINS_FROM, STREAK_FROM, seasonPrizes, weekProgress } from './coins';
 import { Collector, Pack, SET_REWARD_COINS } from './cards';
 import { DAILY_PLAY_BONUS, DAILY_WIN_BONUS, DailyPairing, dayKeyOf } from './daily';
 import { CHAMPION_CHIPS, FINALIST_CHIPS, Tournament, mondayOf, resolveCup } from './tournament';
@@ -48,6 +48,8 @@ export function coinLedger(params: {
   playerId: string;
   players: Player[];
   matches: MatchRecord[];
+  /** Doubles games, which pay for playing like any other match. */
+  doubles?: DoublesMatchRecord[];
   challenges: Challenge[];
   chips: ChipsState;
   dailies: DailyPairing[];
@@ -61,7 +63,10 @@ export function coinLedger(params: {
   const out: Draft[] = [];
   const first = (id: string) => (players.find((player) => player.id === id)?.name ?? 'someone').split(' ')[0];
   const matchById = new Map(matches.map((match) => [match.id, match]));
-  const vs = (challenge: Challenge) => `${first(challenge.challengerId)} vs ${first(challenge.opponentId)}`;
+  // A doubles challenge names its two pairs, not just the first of each.
+  const side = (challenge: Challenge, id: string) =>
+    challenge.mode === '2v2' ? (id === challenge.challengerId ? challenge.challengerName : challenge.opponentName) : first(id);
+  const vs = (challenge: Challenge) => `${side(challenge, challenge.challengerId)} vs ${side(challenge, challenge.opponentId)}`;
 
   // Calls: paid the moment they are cast, back when the match settles.
   for (const challenge of challenges) {
@@ -80,7 +85,7 @@ export function coinLedger(params: {
     const match = challenge.matchId ? matchById.get(challenge.matchId) : undefined;
     const at = match?.timestamp ?? challenge.createdAt;
     const winnerId = challenge.resolvedWinnerId;
-    const result = winnerId ? `${first(winnerId)} beat ${first(winnerId === challenge.challengerId ? challenge.opponentId : challenge.challengerId)}` : vs(challenge);
+    const result = winnerId ? `${side(challenge, winnerId)} beat ${side(challenge, winnerId === challenge.challengerId ? challenge.opponentId : challenge.challengerId)}` : vs(challenge);
     if (payout.paid > 0) {
       out.push({ id: `pay:${challenge.id}`, at, amount: payout.paid, kind: 'payout', title: 'Your call came in', detail: `${result}, stake and winnings`, challengeId: challenge.id });
     }
@@ -101,6 +106,16 @@ export function coinLedger(params: {
     } else if (match.loserId === me) {
       out.push({ id: `match:${match.id}`, at: match.timestamp, amount: MATCH_COINS.play, kind: 'match', title: `Lost to ${first(match.winnerId)}`, detail: 'For playing' });
     }
+  }
+
+  for (const game of params.doubles ?? []) {
+    const slot = [...game.teamA, ...game.teamB].indexOf(me);
+    if (slot < 0) continue;
+    const won = (slot < 2) === (game.winner === 'A');
+    const amount = doublesCoinsFor(game, won);
+    if (amount <= 0) continue;
+    const them = (slot < 2 ? game.teamB : game.teamA).map(first).join(' and ');
+    out.push({ id: `doubles:${game.id}`, at: game.timestamp, amount, kind: 'match', title: `${won ? 'Beat' : 'Lost to'} ${them}`, detail: won ? `Doubles, played and won${game.isUpset ? `, upset +${MATCH_COINS.upset}` : ''}` : 'Doubles, for playing' });
   }
 
   // Match of the day: paid when it is played, on that day.

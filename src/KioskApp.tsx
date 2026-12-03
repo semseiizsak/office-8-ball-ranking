@@ -10,6 +10,7 @@ import { hardRefresh } from './utils/refresh';
 import { Ball } from './components/ui';
 import { LeaderboardView } from './components/LeaderboardView';
 import { KioskStartMatchSheet } from './components/KioskStartMatchSheet';
+import { isDoublesChallenge } from './utils/doubles';
 import { ActiveChallengeTeaser, KioskChallengesSheet } from './components/KioskChallenges';
 import { KioskLiveMatch } from './components/KioskLiveMatch';
 import { KioskLastMatch } from './components/KioskLastMatch';
@@ -291,6 +292,20 @@ export default function KioskApp() {
     await pingRoom(challenger.id, opponent.id, challenge.id, 'Started from the kiosk. Calls are open for the next four minutes.');
   };
 
+  const handleStartDoubles = async (teamA: [Player, Player], teamB: [Player, Player], stakes: ChallengeStakes) => {
+    const challenge = await poolService.createDoublesChallenge({ teamA, teamB, stakes, live: true });
+    setShowStartMatch(false);
+    setAcceptedDuel(challenge);
+    const four = [...teamA, ...teamB].map((player) => player.id);
+    const names = (team: Player[]) => team.map((player) => player.name.split(' ')[0]).join(' and ');
+    await notifyMany(players.map((player) => player.id).filter((id) => !four.includes(id)), {
+      type: 'match_live',
+      title: `${names(teamA)} vs ${names(teamB)}, on the table now`,
+      body: 'Doubles, started from the kiosk. Calls are open for the next four minutes.',
+      challengeId: challenge.id,
+    }).catch((error) => console.warn('Live match ping not delivered:', error));
+  };
+
   const handleStartExisting = async (challenge: Challenge) => {
     await poolService.startChallenge(challenge.id);
     setShowChallenges(false);
@@ -324,6 +339,16 @@ export default function KioskApp() {
     [...roster].sort((a, b) => b.elo - a.elo).findIndex((player) => player.id === id) + 1;
 
   const handleKioskLogResult = async (challenge: Challenge, winnerId: string, winnerBall?: 'solids' | 'stripes', lastPocket?: Pocket) => {
+    if (isDoublesChallenge(challenge)) {
+      // A doubles challenge settles as a doubles game: the side tapped stands for its pair.
+      const playersBefore = players;
+      const result = await poolService.logDoublesMatch(challenge.teamA, challenge.teamB, winnerId === challenge.challengerId ? 'A' : 'B', undefined, challenge.id);
+      await poolService.resolveChallenge({ challengeId: challenge.id, matchId: result.match.id, winnerId });
+      setPlayers(result.players);
+      setPreviousPlayers(playersBefore);
+      window.setTimeout(() => setPreviousPlayers(undefined), 3000);
+      return;
+    }
     const before = { a: rankOf(challenge.challengerId, players), b: rankOf(challenge.opponentId, players) };
     const playersBefore = players;
     const result = await poolService.logMatch({
@@ -562,6 +587,7 @@ export default function KioskApp() {
             crown={league.crown}
             matches={seasonMatches}
             onStart={handleStartMatch}
+            onStartDoubles={handleStartDoubles}
             onClose={() => setShowStartMatch(false)}
           />
         )}

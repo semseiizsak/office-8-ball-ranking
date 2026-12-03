@@ -95,6 +95,8 @@ export interface DoublesMatchRecord {
   eloDelta: number;
   isUpset: boolean;
   loggedById?: string;
+  /** Set when the game settled a standing doubles challenge. */
+  challengeId?: string;
 }
 
 export interface MatchComment {
@@ -212,6 +214,13 @@ export interface Challenge {
   /** Winner the match actually produced, stored so predictions stay auditable. */
   resolvedWinnerId: string | null;
   predictions: Prediction[];
+  /**
+   * Doubles: two against two. The challenger and the opponent are then the
+   * first of each pair and stand for their team; see utils/doubles.
+   */
+  mode?: '2v2';
+  teamA?: [string, string];
+  teamB?: [string, string];
 }
 
 /**

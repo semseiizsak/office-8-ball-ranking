@@ -22,6 +22,8 @@ const HEADLINE: Record<Exclude<PosterReason, null> | 'plain', string> = {
  * the top three meet, or they have played each other ten times or more.
  */
 export function posterReason(challenge: Challenge, players: Player[], matches: MatchRecord[], crown: CrownState): PosterReason {
+  // Posters are for a one on one: the crown, a derby, a grudge. A pair has none of those.
+  if (challenge.mode === '2v2') return null;
   const pair = [challenge.challengerId, challenge.opponentId];
   if (crown.holderId && pair.includes(crown.holderId)) return 'crown';
   const ladder = [...players].filter((p) => p.wins + p.losses > 0).sort((a, b) => b.elo - a.elo);

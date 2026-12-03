@@ -12,6 +12,8 @@ interface DoublesLogViewProps {
   onDone: () => void;
   /** Somebody already on the first team, usually whoever opened the sheet. */
   initialPlayerId?: string;
+  /** The four are already decided, by the challenge being settled: only the winner is asked. */
+  fixedTeams?: { teamA: [string, string]; teamB: [string, string] };
 }
 
 const first = (name: string) => name.split(' ')[0];
@@ -21,8 +23,8 @@ const first = (name: string) => name.split(' ')[0];
  * the next two the other, then tap the team that won. Every card says what
  * the game is worth before it is logged, the same as singles.
  */
-export const DoublesLogView: React.FC<DoublesLogViewProps> = ({ players, isSubmitting, onRecord, onDone, initialPlayerId }) => {
-  const [picked, setPicked] = useState<string[]>(initialPlayerId && players.some((player) => player.id === initialPlayerId) ? [initialPlayerId] : []);
+export const DoublesLogView: React.FC<DoublesLogViewProps> = ({ players, isSubmitting, onRecord, onDone, initialPlayerId, fixedTeams }) => {
+  const [picked, setPicked] = useState<string[]>(fixedTeams ? [...fixedTeams.teamA, ...fixedTeams.teamB] : initialPlayerId && players.some((player) => player.id === initialPlayerId) ? [initialPlayerId] : []);
   const [logged, setLogged] = useState<DoublesMatchRecord | null>(null);
   const sorted = [...players].sort((a, b) => b.elo - a.elo);
   const byId = new Map(players.map((player) => [player.id, player]));
@@ -125,7 +127,7 @@ export const DoublesLogView: React.FC<DoublesLogViewProps> = ({ players, isSubmi
         </p>
       </div>
 
-      <div className="no-scrollbar grid grid-cols-4 gap-1.5">
+      {!fixedTeams && <div className="no-scrollbar grid grid-cols-4 gap-1.5">
         {sorted.map((player) => {
           const slot = picked.indexOf(player.id);
           const on = slot >= 0;
@@ -147,7 +149,7 @@ export const DoublesLogView: React.FC<DoublesLogViewProps> = ({ players, isSubmi
             </button>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 };

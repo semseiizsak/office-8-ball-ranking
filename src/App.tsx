@@ -14,6 +14,8 @@ import { LeaderboardView } from './components/LeaderboardView';
 import { LobbyChat } from './components/LobbyChat';
 import { PullToRefresh } from './components/PullToRefresh';
 import { MatchLoggerSheet } from './components/MatchLoggerSheet';
+import { DoublesChallengeSheet } from './components/DoublesChallengeSheet';
+import { challengerSide, challengePlayers, isDoublesChallenge, isInChallenge, onChallengerSide, onOpponentSide } from './utils/doubles';
 import { ArenaView, deriveChallengeView, LiveMatchScreen, RichestList } from './components/ArenaView';
 import { PlayerDossierModal } from './components/PlayerDossierModal';
 import { MatchSuccessModal } from './components/MatchSuccessModal';
@@ -68,7 +70,7 @@ import { SEASON_ALREADY_CLOSED } from './services/firebase';
 import { previewStakes } from './utils/stakes';
 import { Ball, Sheet } from './components/ui';
 import { MessageCircle } from 'lucide-react';
-import { deriveChallengeCoins, deriveMatchCoins, matchCoinsFor, seasonCoinLeaders, weekProgress, seasonPrizes } from './utils/coins';
+import { deriveChallengeCoins, deriveDoublesCoins, deriveMatchCoins, matchCoinsFor, seasonCoinLeaders, weekProgress, seasonPrizes } from './utils/coins';
 import { BADGE, buildBadgeContext, describeUnlock, unlockKeys } from './utils/achievements';
 import { rewardFor } from './utils/rewards';
 import { BadgePop } from './components/BadgePop';
@@ -148,7 +150,8 @@ export default function App() {
   /** The log sheet, opened over the arena rather than living in the tab bar. */
   const [isLoggerOpen, setIsLoggerOpen] = useState(false);
   /** Calling out starts with one question: one on one, or doubles. */
-  const [pickingCallout, setPickingCallout] = useState(false);
+  const [pickingCallout, setPickingCallout] = useState<'challenge' | 'instant' | null>(null);
+  const [doublesTarget, setDoublesTarget] = useState<'challenge' | 'instant' | null>(null);
   const [loggerMode, setLoggerMode] = useState<'1v1' | '2v2'>('1v1');
   const [showAddPlayer, setShowAddPlayer] = useState(false);
   /**
@@ -179,6 +182,11 @@ export default function App() {
   const [selectedPlayerBId, setSelectedPlayerBId] = useState<string | undefined>(undefined);
   /** Challenge this match is settling, so predictions get scored when it lands. */
   const [activeChallengeId, setActiveChallengeId] = useState<string | undefined>(undefined);
+  /** The doubles challenge the log sheet is settling, if that is what it was opened for. */
+  const activeDoubles = useMemo(() => {
+    const active = activeChallengeId ? challenges.find((challenge) => challenge.id === activeChallengeId) : undefined;
+    return active && isDoublesChallenge(active) ? active : null;
+  }, [activeChallengeId, challenges]);
 
   const [dossierPlayer, setDossierPlayer] = useState<Player | null>(null);
 
@@ -243,10 +251,11 @@ export default function App() {
     for (const collector of collectors) if (collector.spentChips) addBonus(merged, collector.id, -collector.spentChips);
     for (const collector of collectors) if (collector.rewardChips) addBonus(merged, collector.id, collector.rewardChips);
     for (const [id, amount] of deriveMatchCoins(matches)) addBonus(merged, id, amount);
+    for (const [id, amount] of deriveDoublesCoins(doubles)) addBonus(merged, id, amount);
     for (const [id, amount] of deriveChallengeCoins(players.map((player) => player.id), matches, challenges, clock)) addBonus(merged, id, amount);
     for (const prize of seasonPrizes(seasons)) addBonus(merged, prize.playerId, prize.amount);
     return merged;
-  }, [allChips, dailyRecords, cupRecords, players, collectors, matches, challenges, seasons, clock]);
+  }, [allChips, dailyRecords, cupRecords, players, collectors, matches, doubles, challenges, seasons, clock]);
 
   // Anyone's coin log: every movement on their stack, when and why. Built on
   // demand and kept until the data moves. Only the viewer's own packs are
@@ -260,6 +269,7 @@ export default function App() {
         playerId,
         players,
         matches,
+        doubles,
         challenges,
         chips,
         dailies,
@@ -462,8 +472,7 @@ export default function App() {
     }
     for (const challenge of challenges) {
       const wasLive = previousChallengeStatusesRef.current.get(challenge.id) === 'live';
-      const isMine =
-        challenge.challengerId === currentPlayer.id || challenge.opponentId === currentPlayer.id;
+      const isMine = isInChallenge(challenge, currentPlayer.id);
       if (isMine && challenge.status === 'live' && !wasLive) {
         setActiveLiveChallengeId(challenge.id);
       }
@@ -1322,15 +1331,122 @@ export default function App() {
     applyMutation(await poolService.deleteDoublesMatch(doublesId, currentSeason));
   };
 
+  const handleEditDoubles = async (doublesId: string, winner: 'A' | 'B') => {
+    applyMutation(await poolService.updateDoublesWinner(doublesId, currentSeason, winner));
+  };
+
+  /**
+   * Doubles, called out or put on the table: the caller and a partner against
+   * two others. The other three are told what it is worth to them.
+   */
+  const handleSendDoubles = async (teamA: [Player, Player], teamB: [Player, Player], stakes: ChallengeStakes) => {
+    if (!currentPlayer || sendingChallengeRef.current) return;
+    const instant = doublesTarget === 'instant';
+    sendingChallengeRef.current = true;
+    let challenge: Challenge;
+    try {
+      challenge = await poolService.createDoublesChallenge({ teamA, teamB, stakes, live: instant });
+    } catch (error) {
+      alert(error instanceof Error ? error.message : instant ? 'Could not start the match.' : 'Could not send challenge.');
+      return;
+    } finally {
+      sendingChallengeRef.current = false;
+    }
+    setDoublesTarget(null);
+    setActiveTab('arena');
+    const me = currentPlayer.name.split(' ')[0];
+    const partner = teamA[1].name.split(' ')[0];
+    const them = teamB.map((player) => player.name.split(' ')[0]).join(' and ');
+
+    if (instant) {
+      setActiveChallengeId(challenge.id);
+      setAcceptedDuel(challenge);
+      const four = [...teamA, ...teamB].map((player) => player.id);
+      await notifyMany(players.map((player) => player.id).filter((id) => !four.includes(id)), {
+        type: 'match_live',
+        title: `${me} and ${partner} vs ${them}, on the table now`,
+        body: `Doubles. Calls are open for the next ${Math.round(VOTE_WINDOW_MS / 60_000)} minutes.`,
+        challengeId: challenge.id,
+      }).catch((error) => console.warn('Live match ping not delivered:', error));
+      return;
+    }
+
+    setSentCallout({ opponent: teamB[0], winDelta: stakes.challengerWinDelta, crownBounty: 0 });
+    await Promise.all([
+      sendNotification({
+        recipientPlayerId: teamA[1].id,
+        type: 'challenge',
+        title: `${me} put you in a doubles callout`,
+        body: `You two against ${them}. Win and you both take ${stakes.challengerWinDelta}, lose and it costs ${stakes.opponentWinDelta}.`,
+        challengeId: challenge.id,
+      }),
+      notifyMany(teamB.map((player) => player.id), {
+        type: 'challenge',
+        title: `${me} and ${partner} called you out, doubles`,
+        body: `Win and you both take ${stakes.opponentWinDelta}, lose and it costs ${stakes.challengerWinDelta}. Either of you can answer.`,
+        challengeId: challenge.id,
+      }),
+    ]).catch((error) => console.warn('Challenge notification not delivered:', error));
+  };
+
   /** A doubles game: four ratings move, nothing else hangs off it. */
   const handleRecordDoubles = async (teamA: [string, string], teamB: [string, string], winner: 'A' | 'B') => {
     if (loggingRef.current) return null;
     loggingRef.current = true;
     setIsLoggingMatch(true);
     try {
-      const result = await poolService.logDoublesMatch(teamA, teamB, winner, currentPlayer?.id);
+      const settling = activeDoubles;
+      const result = await poolService.logDoublesMatch(teamA, teamB, winner, currentPlayer?.id, settling?.id);
       setPlayers(result.players);
-      return result.match;
+
+      const game = result.match;
+      const winners = winner === 'A' ? teamA : teamB;
+      const losers = winner === 'A' ? teamB : teamA;
+      const firstOf = (id: string) => (game.names[id] ?? '?').split(' ')[0];
+      const pairName = (ids: string[]) => ids.map(firstOf).join(' and ');
+      // Told to the people it happened to: the other three, each with their own number.
+      for (const id of [...winners, ...losers]) {
+        if (id === currentPlayer?.id) continue;
+        const won = winners.includes(id);
+        void sendNotification({
+          recipientPlayerId: id,
+          type: 'match_result',
+          title: won ? `You and ${firstOf(winners.find((other) => other !== id)!)} won the doubles` : `${pairName(winners)} beat you in doubles`,
+          body: `${won ? '+' : '−'}${game.eloDelta} rating, now ${game.eloAfter[id]}.${game.isUpset ? ' An upset.' : ''}`,
+          challengeId: settling?.id,
+        }).catch((error) => console.warn('Doubles result not delivered:', error));
+      }
+      if (result.crownChangedHands && result.newCrownHolderId) {
+        const holder = result.players.find((player) => player.id === result.newCrownHolderId);
+        void notifyMany(result.players.map((player) => player.id).filter((id) => id !== currentPlayer?.id), {
+          type: 'crown_taken',
+          title: `👑 ${holder?.name.split(' ')[0] ?? 'Somebody'} takes the crown`,
+          body: 'It changed hands in a doubles game.',
+        }).catch((error) => console.warn('Crown change not delivered:', error));
+      }
+
+      if (settling) {
+        const winnerId = winners[0];
+        // Everybody who called it hears how it went and what it paid.
+        const settled = challenges.map((challenge) =>
+          challenge.id === settling.id ? { ...challenge, status: 'played' as const, resolvedWinnerId: winnerId, matchId: game.id } : challenge
+        );
+        const payouts = deriveChips(settled, matches).payouts.get(settling.id) ?? [];
+        for (const prediction of settling.predictions) {
+          const right = prediction.predictedWinnerId === winnerId;
+          const paid = payouts.find((payout) => payout.playerId === prediction.predictorId)?.paid ?? 0;
+          void sendNotification({
+            recipientPlayerId: prediction.predictorId,
+            type: 'prediction_result',
+            title: right ? 'You called it' : 'Your call missed',
+            body: `${pairName(winners)} beat ${pairName(losers)}.${right && paid > 0 ? ` It paid ${paid} coins.` : ''}`,
+            challengeId: settling.id,
+          }).catch((error) => console.warn('Call result not delivered:', error));
+        }
+        await poolService.resolveChallenge({ challengeId: settling.id, matchId: game.id, winnerId });
+        setActiveChallengeId(undefined);
+      }
+      return game;
     } catch (err) {
       console.error('Failed to log doubles:', err);
       alert(isDatabaseDown(err) ? 'The league database is out right now. Doubles cannot be saved offline, log it when it is back.' : 'Failed to log match. Please try again.');
@@ -1511,13 +1627,13 @@ export default function App() {
     } else {
       setAcceptedCallout(challenge);
     }
-    await sendNotification({
-      recipientPlayerId: challenge.challengerId,
+    const doublesAnswer = isDoublesChallenge(challenge);
+    await notifyMany(challengePlayers(challenge).filter((id) => id !== currentPlayer?.id && (challengerSide(challenge).includes(id) || doublesAnswer)), {
       type: 'challenge_answered',
       title: status === 'accepted' ? 'Challenge accepted' : 'Challenge declined',
       body:
         status === 'accepted'
-          ? `${challenge.opponentName} is up for it.`
+          ? `${challenge.opponentName} ${doublesAnswer ? 'are' : 'is'} up for it.`
           : `${challenge.opponentName} ducked it.`,
       challengeId: challenge.id,
     }).catch((error) => console.warn('Challenge reply notification not delivered:', error));
@@ -1590,6 +1706,14 @@ export default function App() {
   };
 
   const handlePlayChallenge = (challenge: Challenge) => {
+    if (isDoublesChallenge(challenge)) {
+      // A doubles challenge settles in the doubles sheet, with its four already set.
+      setActiveChallengeId(challenge.id);
+      setLoggerMode('2v2');
+      setActiveTab('arena');
+      setIsLoggerOpen(true);
+      return;
+    }
     openMatchLogger({
       playerAId: challenge.challengerId,
       playerBId: challenge.opponentId,
@@ -1625,7 +1749,7 @@ export default function App() {
     ? challenges.find(
         (challenge) =>
           challenge.status === 'pending' &&
-          challenge.opponentId === currentPlayer.id &&
+          onOpponentSide(challenge, currentPlayer.id) &&
           !snoozedChallengeIds.includes(challenge.id)
       ) ?? null
     : null;
@@ -1633,7 +1757,7 @@ export default function App() {
     ? challenges.find(
         (challenge) =>
           challenge.status === 'pending' &&
-          challenge.challengerId === currentPlayer.id &&
+          onChallengerSide(challenge, currentPlayer.id) &&
           !snoozedChallengeIds.includes(challenge.id)
       ) ?? null
     : null;
@@ -1648,7 +1772,7 @@ export default function App() {
     ? challenges.filter(
         (challenge) =>
           challenge.status === 'pending' &&
-          (challenge.opponentId === currentPlayer.id || challenge.challengerId === currentPlayer.id)
+          isInChallenge(challenge, currentPlayer.id)
       ).length
     : 0;
   const unreadCount = inbox.filter((item) => !item.read).length;
@@ -1782,14 +1906,14 @@ export default function App() {
                 challenges={challenges}
                 currentPlayer={currentPlayer}
                 onSelectPlayer={(player) => setDossierPlayer(player)}
-                onIssueChallenge={() => setPickingCallout(true)}
+                onIssueChallenge={() => setPickingCallout('challenge')}
                 onRespond={handleRespondToChallenge}
                 onCancel={handleCancelChallenge}
                 onPredict={handlePredict}
                 onPlayChallenge={handlePlayChallenge}
                 onStartChallenge={handleStartChallenge}
                 onLogMatch={() => openMatchLogger()}
-                onInstantMatch={() => setChallengeTarget({ mode: 'instant' })}
+                onInstantMatch={() => setPickingCallout('instant')}
                 chips={chips}
                 ledger={ledger}
                 daily={(() => {
@@ -1871,6 +1995,7 @@ export default function App() {
                 onDelete={handleDeleteMatch}
                 doubles={doubles}
                 onDeleteDoubles={handleDeleteDoubles}
+                onEditDoubles={handleEditDoubles}
                 onEndSeason={handleEndSeason}
                 onScheduleSeasonEnd={handleScheduleSeasonEnd}
                 now={clock}
@@ -1902,6 +2027,16 @@ export default function App() {
           }
         />
 
+        {doublesTarget && (
+          <DoublesChallengeSheet
+            currentPlayer={currentPlayer}
+            players={players}
+            mode={doublesTarget}
+            onSend={handleSendDoubles}
+            onClose={() => setDoublesTarget(null)}
+          />
+        )}
+
         {isLoggerOpen && (
           <MatchLoggerSheet
             players={players}
@@ -1915,8 +2050,9 @@ export default function App() {
               setSelectedPlayerBId(playerBId || undefined);
             }}
             onRecordMatch={handleRecordMatch}
-            onRecordDoubles={activeChallengeId ? undefined : handleRecordDoubles}
-            initialMode={activeChallengeId ? '1v1' : loggerMode}
+            onRecordDoubles={activeChallengeId && !activeDoubles ? undefined : handleRecordDoubles}
+            initialMode={activeChallengeId && !activeDoubles ? '1v1' : loggerMode}
+            doublesTeams={activeDoubles ? { teamA: activeDoubles.teamA, teamB: activeDoubles.teamB } : undefined}
             doublesPlayerId={currentPlayer?.id}
             onClose={() => setIsLoggerOpen(false)}
           />
@@ -2123,24 +2259,20 @@ export default function App() {
         )}
 
         {pickingCallout && (
-          <Sheet title="Call out" onClose={() => setPickingCallout(false)} z={56}>
+          <Sheet title={pickingCallout === 'instant' ? 'Play now' : 'Call out'} onClose={() => setPickingCallout(null)} z={56}>
             <div className="grid grid-cols-2 gap-2 pb-2">
               {([
-                ['1v1', 'One on one', 'Send a callout, they answer'],
-                ['2v2', 'Doubles', 'Pick the four and log it'],
+                ['1v1', 'One on one', pickingCallout === 'instant' ? 'You against one' : 'Call one player out'],
+                ['2v2', 'Doubles', pickingCallout === 'instant' ? 'You and a partner against two' : 'You and a partner call two out'],
               ] as const).map(([value, label, hint]) => (
                 <button
                   key={value}
                   type="button"
                   onClick={() => {
-                    setPickingCallout(false);
-                    if (value === '1v1') {
-                      setChallengeTarget({});
-                    } else {
-                      setActiveChallengeId(undefined);
-                      setLoggerMode('2v2');
-                      setIsLoggerOpen(true);
-                    }
+                    const kind = pickingCallout;
+                    setPickingCallout(null);
+                    if (value === '1v1') setChallengeTarget(kind === 'instant' ? { mode: 'instant' } : {});
+                    else setDoublesTarget(kind);
                   }}
                   className="press grid justify-items-center gap-1.5 rounded-2xl bg-surface px-3 py-5 text-center transition-colors hover:bg-[#1C1C1C]"
                 >

@@ -63,6 +63,7 @@ import {
   callsOpen,
 } from '../utils/league';
 import { JACKPOT_ENTRY } from '../utils/chips';
+import { challengePlayers, isInChallenge, opponentSide, teamLabel } from '../utils/doubles';
 import { DailyPairing } from '../utils/daily';
 import {
   Card,
@@ -243,6 +244,7 @@ const toDoubles = (id: string, data: Record<string, unknown>): DoublesMatchRecor
   eloDelta: Number(data.eloDelta ?? 0),
   isUpset: Boolean(data.isUpset),
   loggedById: data.loggedById ? String(data.loggedById) : undefined,
+  challengeId: data.challengeId ? String(data.challengeId) : undefined,
 });
 
 /** The replayed fields of a doubles game, to tell whether a stored one needs rewriting. */
@@ -406,8 +408,9 @@ async function mutateMatch(
   matchId: string | null,
   season: Season,
   winnerId?: string,
-  /** Deleting a doubles game instead of touching a singles one. */
-  doublesId?: string
+  /** A doubles game to delete instead, or to hand to the other team. */
+  doublesId?: string,
+  doublesWinner?: 'A' | 'B'
 ): Promise<MatchMutationResult> {
   const [playerIndex, matchIndex, doublesIndex] = await Promise.all([
     getDocs(playersCollection),
@@ -447,7 +450,9 @@ async function mutateMatch(
     const nextMatches = seasonMatches
       .filter((match) => match.id !== matchId)
       .concat(target && winnerId ? [{ ...target, winnerId }] : []);
-    const nextDoubles = matchesInSeason(existingDoubles, season).filter((game) => game.id !== doublesId);
+    const nextDoubles = matchesInSeason(existingDoubles, season)
+      .filter((game) => game.id !== doublesId)
+      .concat(doublesTarget && doublesWinner ? [{ ...doublesTarget, winner: doublesWinner }] : []);
 
     const replay = runLeagueReplay(roster.map((player) => player.id), nextMatches, season.startingElo, nextDoubles);
     const rebuiltMatches = new Map(replay.matches.map((match) => [match.id, match]));
@@ -484,7 +489,19 @@ async function mutateMatch(
       });
     }
 
-    if (winnerId) {
+    if (doublesTarget && doublesWinner) {
+      // The other team won after all. The game stays; its challenge, if it had
+      // one, now names the other side as the winner so the calls settle again.
+      transaction.update(doc(doublesCollection, doublesTarget.id), { winner: doublesWinner });
+      if (doublesTarget.challengeId) {
+        const linkedChallenge = challengeSnapshot.find((challengeDoc) => challengeDoc.id === doublesTarget.challengeId);
+        if (linkedChallenge?.exists()) {
+          transaction.update(doc(db, 'challenges', doublesTarget.challengeId), {
+            resolvedWinnerId: (doublesWinner === 'A' ? doublesTarget.teamA : doublesTarget.teamB)[0],
+          });
+        }
+      }
+    } else if (winnerId) {
       for (const match of rebuiltMatches.values()) {
         transaction.update(doc(db, 'matches', match.id), {
           winnerId: match.winnerId,
@@ -505,6 +522,17 @@ async function mutateMatch(
       }
     } else if (doublesTarget) {
       transaction.delete(doc(doublesCollection, doublesTarget.id));
+      if (doublesTarget.challengeId) {
+        const linkedChallenge = challengeSnapshot.find((challengeDoc) => challengeDoc.id === doublesTarget.challengeId);
+        if (linkedChallenge?.exists()) {
+          transaction.update(doc(db, 'challenges', doublesTarget.challengeId), {
+            status: 'cancelled' satisfies ChallengeStatus,
+            matchId: null,
+            resolvedWinnerId: null,
+            respondedAt: Date.now(),
+          });
+        }
+      }
     } else if (target) {
       transaction.delete(doc(db, 'matches', target.id));
       if (target.challengeId) {
@@ -546,6 +574,7 @@ export const updateMatchWinner = (matchId: string, season: Season, winnerId: str
   mutateMatch(matchId, season, winnerId);
 export const deleteMatch = (matchId: string, season: Season) => mutateMatch(matchId, season);
 export const deleteDoublesMatch = (doublesId: string, season: Season) => mutateMatch(null, season, undefined, doublesId);
+export const updateDoublesWinner = (doublesId: string, season: Season, winner: 'A' | 'B') => mutateMatch(null, season, undefined, doublesId, winner);
 
 /** One read, straight to the server: does the league answer at all right now? */
 export async function pingLeague(): Promise<void> {
@@ -906,7 +935,8 @@ export async function logDoublesMatch(
   teamA: [string, string],
   teamB: [string, string],
   winner: 'A' | 'B',
-  loggedById?: string
+  loggedById?: string,
+  challengeId?: string
 ): Promise<LogDoublesResult> {
   const ids = [...teamA, ...teamB];
   if (ids.some((id) => !id) || new Set(ids).size !== 4) throw new Error('A doubles game needs four different players');
@@ -954,6 +984,7 @@ export async function logDoublesMatch(
       eloDelta: result.delta,
       isUpset: result.isUpset,
       ...(loggedById ? { loggedById } : {}),
+      ...(challengeId ? { challengeId } : {}),
       timestamp: serverTimestamp(),
     };
 
@@ -1037,6 +1068,9 @@ const toChallenge = (id: string, data: Record<string, unknown>, now: number): Ch
     matchId: data.matchId ? String(data.matchId) : null,
     resolvedWinnerId: data.resolvedWinnerId ? String(data.resolvedWinnerId) : null,
     predictions: toPredictions(data.predictions as Record<string, unknown> | undefined),
+    ...(data.mode === '2v2' && Array.isArray(data.teamA) && Array.isArray(data.teamB)
+      ? { mode: '2v2' as const, teamA: toPair(data.teamA), teamB: toPair(data.teamB) }
+      : {}),
   };
 };
 
@@ -1054,7 +1088,9 @@ export async function getChallenges(): Promise<Challenge[]> {
 export async function reconcileChallengesWithMatches(challenges: Challenge[], matches: MatchRecord[]): Promise<void> {
   const matchIds = new Set(matches.map((match) => match.id));
   const orphans = challenges.filter(
-    (challenge) => challenge.status === 'played' && challenge.matchId && !matchIds.has(challenge.matchId)
+    // A doubles challenge settles against a doubles game, which is not in this
+    // list; deleting that game cancels its challenge itself.
+    (challenge) => challenge.status === 'played' && challenge.mode !== '2v2' && challenge.matchId && !matchIds.has(challenge.matchId)
   );
   if (orphans.length === 0) return;
   const batch = writeBatch(db);
@@ -1104,10 +1140,7 @@ export async function createChallenge(params: {
   const hasActiveChallenge = existing.docs.some((challengeDoc) => {
     const challenge = toChallenge(challengeDoc.id, challengeDoc.data(), Date.now());
     return activeStatuses.includes(challenge.status) &&
-      (challenge.challengerId === params.challenger.id ||
-        challenge.opponentId === params.challenger.id ||
-        challenge.challengerId === params.opponent.id ||
-        challenge.opponentId === params.opponent.id);
+      (isInChallenge(challenge, params.challenger.id) || isInChallenge(challenge, params.opponent.id));
   });
   if (hasActiveChallenge) {
     throw new Error('One of these players already has an active challenge.');
@@ -1123,6 +1156,52 @@ export async function createChallenge(params: {
     expiresAt: now + CHALLENGE_EXPIRY_HOURS * 3_600_000,
     respondedAt: null,
     startedAt: null,
+    stakes: params.stakes,
+    matchId: null,
+    resolvedWinnerId: null,
+    predictions: {},
+  };
+  await setDoc(challengeRef, data);
+  return toChallenge(challengeRef.id, data, now);
+}
+
+/**
+ * A doubles challenge: the caller and a partner against two others. Sent as a
+ * callout either of the two can answer, or put straight on the table.
+ */
+export async function createDoublesChallenge(params: {
+  teamA: [Player, Player];
+  teamB: [Player, Player];
+  stakes: ChallengeStakes;
+  /** Start it now instead of waiting for an answer. */
+  live?: boolean;
+}): Promise<Challenge> {
+  const four = [...params.teamA, ...params.teamB];
+  const ids = four.map((player) => player.id);
+  if (new Set(ids).size !== 4) throw new Error('A doubles game needs four different players.');
+  const now = Date.now();
+  const existing = await getDocs(query(challengesCollection, orderBy('createdAt', 'desc')));
+  const all = existing.docs.map((challengeDoc) => toChallenge(challengeDoc.id, challengeDoc.data(), now));
+  const blocking: ChallengeStatus[] = params.live ? ['live'] : ['pending', 'accepted'];
+  const clash = all.find((challenge) => blocking.includes(challenge.status) && ids.some((id) => isInChallenge(challenge, id)));
+  if (clash) {
+    const who = four.find((player) => isInChallenge(clash, player.id))!.name.split(' ')[0];
+    throw new Error(params.live ? `${who} is already on the table.` : `${who} already has an active challenge.`);
+  }
+  const challengeRef = doc(challengesCollection);
+  const data = {
+    mode: '2v2',
+    teamA: [params.teamA[0].id, params.teamA[1].id],
+    teamB: [params.teamB[0].id, params.teamB[1].id],
+    challengerId: params.teamA[0].id,
+    challengerName: teamLabel(params.teamA),
+    opponentId: params.teamB[0].id,
+    opponentName: teamLabel(params.teamB),
+    status: (params.live ? 'live' : 'pending') as ChallengeStatus,
+    createdAt: now,
+    expiresAt: now + CHALLENGE_EXPIRY_HOURS * 3_600_000,
+    respondedAt: params.live ? now : null,
+    startedAt: params.live ? now : null,
     stakes: params.stakes,
     matchId: null,
     resolvedWinnerId: null,
@@ -1148,7 +1227,7 @@ export async function respondToChallenge(
         if (challengeDoc.id === challengeId) return false;
         const other = toChallenge(challengeDoc.id, challengeDoc.data(), Date.now());
         return ['pending', 'accepted'].includes(other.status) &&
-          (other.challengerId === challenge.opponentId || other.opponentId === challenge.opponentId);
+          opponentSide(challenge).some((id) => isInChallenge(other, id));
       });
       if (conflicting) throw new Error('You already have another active challenge.');
     }
@@ -1180,7 +1259,7 @@ export async function startInstantMatch(params: {
   const busy = all.find(
     (challenge) =>
       challenge.status === 'live' &&
-      (pair.has(challenge.challengerId) || pair.has(challenge.opponentId))
+      challengePlayers(challenge).some((id) => pair.has(id))
   );
   if (busy) {
     const who = pair.has(busy.challengerId) && pair.has(busy.opponentId)
@@ -1192,6 +1271,7 @@ export async function startInstantMatch(params: {
   const standing = all.find(
     (challenge) =>
       (challenge.status === 'pending' || challenge.status === 'accepted') &&
+      challenge.mode !== '2v2' &&
       pair.has(challenge.challengerId) &&
       pair.has(challenge.opponentId)
   );

@@ -716,5 +716,42 @@ eq('calls: closed on a settled match', callsOpen({ status: 'played', startedAt: 
   eq('season end: a weekend month end falls back to Friday', endOf('2027-01-29T17:00:00'), 'Fri Feb 26 2027');
 }
 
+// --- doubles challenges ---
+{
+  const { challengePlayers, isInChallenge, onOpponentSide, onChallengerSide, teamLabel, doublesStakes, isDoublesChallenge } = await import('../src/utils/doubles');
+  const { oddsFor, deriveChips } = await import('../src/utils/chips');
+  const { deriveDoublesCoins, DOUBLES_COINS_FROM, MATCH_COINS } = await import('../src/utils/coins');
+  const P = (id: string, elo: number): Player => ({ ...mkPlayer(id), name: `${id} Surname`, elo });
+  const teamA: [Player, Player] = [P('Anna', 1200), P('Ben', 1000)];
+  const teamB: [Player, Player] = [P('Cili', 1000), P('Dani', 900)];
+  const stakes = doublesStakes(teamA, teamB);
+  eq('doubles challenge: priced on the team means', [stakes.challengerElo, stakes.opponentElo], [1100, 950]);
+  eq('doubles challenge: each side is told its own win', [stakes.challengerWinDelta, stakes.opponentWinDelta], [5, 11]);
+  eq('doubles challenge: no bounty rides on it', stakes.crownBounty, 0);
+  eq('doubles challenge: a team name survives being cut to its first word', teamLabel(teamA).split(' ')[0], 'Anna\u00A0&\u00A0Ben');
+
+  const base = {
+    id: 'c1', challengerId: 'Anna', challengerName: teamLabel(teamA), opponentId: 'Cili', opponentName: teamLabel(teamB),
+    status: 'played' as const, createdAt: DOUBLES_COINS_FROM + 1, expiresAt: 0, respondedAt: null, startedAt: null, stakes,
+    matchId: 'd1', resolvedWinnerId: 'Cili', predictions: [
+      { id: 'x', predictorId: 'Eve', predictorName: 'Eve', predictedWinnerId: 'Cili', createdAt: DOUBLES_COINS_FROM + 2, stake: 100 },
+    ],
+  };
+  const doublesChallenge = { ...base, mode: '2v2' as const, teamA: ['Anna', 'Ben'] as [string, string], teamB: ['Cili', 'Dani'] as [string, string] };
+  eq('doubles challenge: all four are in it', challengePlayers(doublesChallenge), ['Anna', 'Ben', 'Cili', 'Dani']);
+  eq('doubles challenge: a partner is a player, not a spectator', isInChallenge(doublesChallenge, 'Ben'), true);
+  eq('doubles challenge: either opponent can answer', [onOpponentSide(doublesChallenge, 'Dani'), onOpponentSide(doublesChallenge, 'Ben')], [true, false]);
+  eq('doubles challenge: the partner is on the calling side', onChallengerSide(doublesChallenge, 'Ben'), true);
+  eq('doubles challenge: a singles challenge has just its two', [isDoublesChallenge(base as Challenge), challengePlayers(base)], [false, ['Anna', 'Cili']]);
+  eq('doubles challenge: the underdog pair pays more', oddsFor(doublesChallenge, 'Cili') > oddsFor(doublesChallenge, 'Anna'), true);
+  const chips = deriveChips([doublesChallenge], []);
+  eq('doubles challenge: a right call on the pair pays stake times odds', chips.payouts.get('c1')![0].paid, Math.floor(100 * oddsFor(doublesChallenge, 'Cili')));
+
+  const game = { id: 'd1', timestamp: DOUBLES_COINS_FROM + 5, mode: '2v2' as const, teamA: ['Anna', 'Ben'] as [string, string], teamB: ['Cili', 'Dani'] as [string, string], winner: 'B' as const, names: {}, eloBefore: {}, eloAfter: {}, eloDelta: 11, isUpset: true };
+  const coins = deriveDoublesCoins([game, { ...game, id: 'old', timestamp: DOUBLES_COINS_FROM - 1 }]);
+  eq('doubles coins: losers are paid for playing', coins.get('Anna'), MATCH_COINS.play);
+  eq('doubles coins: winners get the win and the upset too', coins.get('Dani'), MATCH_COINS.play + MATCH_COINS.win + MATCH_COINS.upset);
+}
+
 console.log(`\n${ok} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

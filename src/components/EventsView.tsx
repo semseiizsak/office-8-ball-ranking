@@ -19,6 +19,8 @@ interface EventsViewProps {
   /** Doubles games, shown in the same feed. */
   doubles?: DoublesMatchRecord[];
   onDeleteDoubles?: (doublesId: string) => Promise<void>;
+  /** Hands a doubles game to the other team. */
+  onEditDoubles?: (doublesId: string, winner: 'A' | 'B') => Promise<void>;
   onEndSeason: () => Promise<void>;
   onReact: (matchId: string, emoji: string | null) => Promise<void>;
   onOpenComments: (matchId: string, onChange: (comments: MatchComment[]) => void) => () => void;
@@ -46,6 +48,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   matches,
   doubles = [],
   onDeleteDoubles,
+  onEditDoubles,
   players,
   season,
   seasons,
@@ -186,6 +189,20 @@ export const EventsView: React.FC<EventsViewProps> = ({
     }
   };
 
+  const [confirmSwap, setConfirmSwap] = useState<string | null>(null);
+  const swapDoubles = async (game: DoublesMatchRecord) => {
+    if (!onEditDoubles || deletingDoubles) return;
+    try {
+      setDeletingDoubles(true);
+      await onEditDoubles(game.id, game.winner === 'A' ? 'B' : 'A');
+      setConfirmSwap(null);
+    } catch {
+      setError('Could not change that result.');
+    } finally {
+      setDeletingDoubles(false);
+    }
+  };
+
   /** A doubles game in the feed: two pairs, what each player moved by, and a way to take it back. */
   const renderDoubles = (game: DoublesMatchRecord, index: number) => {
     const winners = game.winner === 'A' ? game.teamA : game.teamB;
@@ -221,11 +238,21 @@ export const EventsView: React.FC<EventsViewProps> = ({
           <span className="flex items-center gap-2">
             {game.isUpset && <span className="text-sm">😱</span>}
             <span className="rounded-full bg-surface-alt px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.1em] text-white">2v2</span>
+            {onEditDoubles && (
+              <button
+                type="button"
+                disabled={deletingDoubles}
+                onClick={() => (confirmSwap === game.id ? void swapDoubles(game) : (setConfirmDoubles(null), setConfirmSwap(game.id)))}
+                className="press -my-2 flex h-11 items-center font-extrabold uppercase tracking-[0.08em] text-white disabled:opacity-50"
+              >
+                {confirmSwap === game.id ? (deletingDoubles ? 'Saving' : 'Sure? Swap') : 'Swap winner'}
+              </button>
+            )}
             {onDeleteDoubles && (
               <button
                 type="button"
                 disabled={deletingDoubles}
-                onClick={() => (confirming ? void removeDoubles(game.id) : setConfirmDoubles(game.id))}
+                onClick={() => (confirming ? void removeDoubles(game.id) : (setConfirmSwap(null), setConfirmDoubles(game.id)))}
                 className="press -my-2 flex h-11 items-center font-extrabold uppercase tracking-[0.08em] text-white disabled:opacity-50"
               >
                 {confirming ? (deletingDoubles ? 'Deleting' : 'Sure? Delete') : 'Delete'}

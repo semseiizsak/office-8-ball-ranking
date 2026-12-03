@@ -11,6 +11,7 @@ import { ballColor, playerBall } from '../utils/balls';
 import { Ball, CallSplit, Coin, PlayerAvatar, Sheet } from './ui';
 import { CHALLENGE_REWARD, MATCH_COINS, STREAK_FROM, TaskProgress } from '../utils/coins';
 import { LedgerEntry } from '../utils/ledger';
+import { challengerSide, isInChallenge, onChallengerSide, onOpponentSide, opponentSide } from '../utils/doubles';
 import { CoinLedgerSheet, CoinPop } from './CoinLedger';
 
 /** Quick, disposable calls-outs on a live match — nothing to say, just noise. */
@@ -124,8 +125,7 @@ export const deriveChallengeView = (challenge: Challenge, players: Player[], cur
   const byId = new Map<string, Player>(players.map((player) => [player.id, player]));
   const challenger = byId.get(challenge.challengerId);
   const opponent = byId.get(challenge.opponentId);
-  const isPlayer =
-    challenge.challengerId === currentPlayer.id || challenge.opponentId === currentPlayer.id;
+  const isPlayer = isInChallenge(challenge, currentPlayer.id);
   const myCall = challenge.predictions.find(
     (prediction) => prediction.predictorId === currentPlayer.id
   );
@@ -233,6 +233,8 @@ const CallControls: React.FC<{
         />
       </div>
 
+      {/* No jackpot on doubles: nobody logs a ball group or a pocket for a pair. */}
+      {challenge.mode !== '2v2' && (
       <button
         type="button"
         role="checkbox"
@@ -251,6 +253,7 @@ const CallControls: React.FC<{
           {jackpot ? '✓' : ''}
         </span>
       </button>
+      )}
 
       {jackpot && (
         <div className="anim-rise grid gap-3 rounded-2xl bg-bg px-3.5 py-3">
@@ -417,9 +420,12 @@ export const LiveMatchScreen: React.FC<{
   const byId = new Map(players.map((player) => [player.id, player]));
 
   const sides = [
-    { player: challenger, id: challenge.challengerId, name: challenge.challengerName, win: challenge.stakes.challengerWinDelta, elo: challenger?.elo ?? challenge.stakes.challengerElo },
-    { player: opponent, id: challenge.opponentId, name: challenge.opponentName, win: challenge.stakes.opponentWinDelta, elo: opponent?.elo ?? challenge.stakes.opponentElo },
-  ];
+    { player: challenger, id: challenge.challengerId, name: challenge.challengerName, win: challenge.stakes.challengerWinDelta, elo: challenger?.elo ?? challenge.stakes.challengerElo, ids: challengerSide(challenge) },
+    { player: opponent, id: challenge.opponentId, name: challenge.opponentName, win: challenge.stakes.opponentWinDelta, elo: opponent?.elo ?? challenge.stakes.opponentElo, ids: opponentSide(challenge) },
+  ].map((side, index) =>
+    // A pair shows both faces and the team rating the challenge was priced on.
+    side.ids.length > 1 ? { ...side, elo: index === 0 ? challenge.stakes.challengerElo : challenge.stakes.opponentElo } : side
+  );
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Match in progress" className="anim-fade fixed inset-0 z-[55] flex flex-col overflow-hidden bg-bg">
@@ -460,9 +466,17 @@ export const LiveMatchScreen: React.FC<{
                     onClick={() => side.player && onSelectPlayer?.(side.player)}
                     className={`${index === 0 ? 'duel-in-left' : 'duel-in-right'} grid min-w-0 justify-items-center gap-2`}
                   >
-                    <PlayerAvatar player={side.player ?? ghost(side.id, side.name)} size={68} />
+                    {side.ids.length > 1 ? (
+                      <span className="flex -space-x-4">
+                        {side.ids.map((id) => (
+                          <PlayerAvatar key={id} player={byId.get(id) ?? ghost(id, side.name)} size={58} />
+                        ))}
+                      </span>
+                    ) : (
+                      <PlayerAvatar player={side.player ?? ghost(side.id, side.name)} size={68} />
+                    )}
                     <span className="font-display text-[clamp(16px,5.5vw,22px)] font-extrabold uppercase leading-none [overflow-wrap:anywhere]">
-                      {shamed(first(side.name), side.player)}
+                      {side.ids.length > 1 ? first(side.name) : shamed(first(side.name), side.player)}
                     </span>
                     <span className="text-xs font-bold tabular-nums text-white/55">{side.elo}</span>
                     <span className="rounded-full bg-surface-alt px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.1em] tabular-nums">
@@ -647,13 +661,13 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     .filter((challenge) => challenge.status === 'live')
     .sort((left, right) => (right.startedAt ?? 0) - (left.startedAt ?? 0));
   const forMe = challenges
-    .filter((challenge) => challenge.status === 'pending' && challenge.opponentId === currentPlayer.id)
+    .filter((challenge) => challenge.status === 'pending' && onOpponentSide(challenge, currentPlayer.id))
     .sort((left, right) => right.createdAt - left.createdAt);
   const accepted = challenges
     .filter((challenge) => challenge.status === 'accepted')
     .sort((left, right) => (right.respondedAt ?? right.createdAt) - (left.respondedAt ?? left.createdAt));
   const sent = challenges
-    .filter((challenge) => challenge.status === 'pending' && challenge.opponentId !== currentPlayer.id)
+    .filter((challenge) => challenge.status === 'pending' && !onOpponentSide(challenge, currentPlayer.id))
     .sort((left, right) => right.createdAt - left.createdAt);
   const settled = challenges.filter((challenge) => challenge.status === 'played').slice(0, 3);
 
@@ -684,11 +698,11 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const matchLine = (challenge: Challenge, challenger?: Player, opponent?: Player) => (
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
       {[
-        { player: challenger, id: challenge.challengerId, name: challenge.challengerName, win: challenge.stakes.challengerWinDelta },
-        { player: opponent, id: challenge.opponentId, name: challenge.opponentName, win: challenge.stakes.opponentWinDelta },
+        { player: challenger, id: challenge.challengerId, name: challenge.challengerName, win: challenge.stakes.challengerWinDelta, ids: challengerSide(challenge) },
+        { player: opponent, id: challenge.opponentId, name: challenge.opponentName, win: challenge.stakes.opponentWinDelta, ids: opponentSide(challenge) },
       ].map((side, index) => (
         <React.Fragment key={side.id}>
-          {index === 1 && <span className="font-display text-sm font-extrabold text-white/55">VS</span>}
+          {index === 1 && <span className="font-display text-sm font-extrabold text-white/55">{challenge.mode === '2v2' ? '2V2' : 'VS'}</span>}
           <button
             type="button"
             onClick={(event) => {
@@ -697,9 +711,17 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
             }}
             className={`flex min-w-0 items-center gap-2 ${index === 1 ? 'flex-row-reverse text-right' : ''}`}
           >
-            <PlayerAvatar player={side.player ?? ghost(side.id, side.name)} size={34} />
+            {side.ids.length > 1 ? (
+              <span className="flex flex-none -space-x-2.5">
+                {side.ids.map((id) => (
+                  <PlayerAvatar key={id} player={players.find((player) => player.id === id) ?? ghost(id, side.name)} size={34} />
+                ))}
+              </span>
+            ) : (
+              <PlayerAvatar player={side.player ?? ghost(side.id, side.name)} size={34} />
+            )}
             <span className="grid min-w-0">
-              <span className="truncate text-sm font-bold">{shamed(first(side.name), side.player)}</span>
+              <span className="truncate text-sm font-bold">{side.ids.length > 1 ? first(side.name) : shamed(first(side.name), side.player)}</span>
               <span className="text-[11px] font-semibold tabular-nums text-white/55">Win +{side.win}</span>
             </span>
           </button>
@@ -712,7 +734,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     const callsClosed = voteWindowRemaining(challenge, now) <= 0;
     const view = deriveChallengeView(challenge, players, currentPlayer);
     const { challenger, opponent, isPlayer, myCall } = view;
-    const mine = challenge.challengerId === currentPlayer.id;
+    const mine = onChallengerSide(challenge, currentPlayer.id);
     const other = mine ? challenge.opponentName : challenge.challengerName;
 
     return (
@@ -927,7 +949,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               <div key={challenge.id} className="card-drop grid gap-3 rounded-2xl bg-card p-3.5">
                 <div className="flex items-center gap-3">
                   <PlayerAvatar player={challenger ?? ghost(challenge.challengerId, challenge.challengerName)} size={44} />
-                  <h3 className="text-base">{first(challenge.challengerName)} called you out</h3>
+                  <h3 className="text-base">{first(challenge.challengerName)} called you out{challenge.mode === '2v2' ? `, doubles with ${opponentSide(challenge).filter((id) => id !== currentPlayer.id).map((id) => first(players.find((player) => player.id === id)?.name ?? '?')).join('')}` : ''}</h3>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="grid gap-1.5 rounded-xl bg-surface p-3">

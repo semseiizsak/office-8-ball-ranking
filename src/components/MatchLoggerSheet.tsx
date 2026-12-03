@@ -28,6 +28,8 @@ interface MatchLoggerSheetProps {
   initialMode?: '1v1' | '2v2';
   /** Put on the first doubles team when the sheet opens on 2v2. */
   doublesPlayerId?: string;
+  /** Settling a doubles challenge: the sheet is doubles only, with the four already set. */
+  doublesTeams?: { teamA: [string, string]; teamB: [string, string] };
 }
 
 /**
@@ -47,8 +49,9 @@ export const MatchLoggerSheet: React.FC<MatchLoggerSheetProps> = ({
   onClose,
   initialMode = '1v1',
   doublesPlayerId,
+  doublesTeams,
 }) => {
-  const [mode, setMode] = useState<'1v1' | '2v2'>(initialMode);
+  const [mode, setMode] = useState<'1v1' | '2v2'>(doublesTeams ? '2v2' : initialMode);
   return (
   <div role="dialog" aria-modal="true" aria-label="Log a match" className="fixed inset-0 z-[58] flex items-end justify-center">
     <button type="button" aria-label="Close" onClick={onClose} disabled={isSubmitting} className="anim-fade absolute inset-0 bg-black/60" />
@@ -67,7 +70,7 @@ export const MatchLoggerSheet: React.FC<MatchLoggerSheetProps> = ({
             <X className="h-5 w-5" strokeWidth={2.25} />
           </button>
         </div>
-        {onRecordDoubles && (
+        {onRecordDoubles && !doublesTeams && (
           <div role="tablist" aria-label="Match type" className="flex gap-1 rounded-full bg-surface p-[3px]">
             {(['1v1', '2v2'] as const).map((value) => (
               <button
@@ -87,7 +90,7 @@ export const MatchLoggerSheet: React.FC<MatchLoggerSheetProps> = ({
       </div>
       <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-[calc(var(--safe-bottom)+1.5rem)] pt-3">
         {mode === '2v2' && onRecordDoubles ? (
-          <DoublesLogView players={players} isSubmitting={isSubmitting} onRecord={onRecordDoubles} onDone={onClose} initialPlayerId={doublesPlayerId} />
+          <DoublesLogView players={players} isSubmitting={isSubmitting} onRecord={onRecordDoubles} onDone={onClose} initialPlayerId={doublesPlayerId} fixedTeams={doublesTeams} />
         ) : (
         <LogMatchView
           players={players}

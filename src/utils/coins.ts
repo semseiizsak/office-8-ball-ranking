@@ -1,4 +1,4 @@
-import { Challenge, MatchRecord, Season } from '../types';
+import { Challenge, DoublesMatchRecord, MatchRecord, Season } from '../types';
 import { deriveChips } from './chips';
 import { seeded } from './cards';
 import { dayKeyOf } from './daily';
@@ -30,6 +30,25 @@ export function deriveMatchCoins(matches: MatchRecord[], from = MATCH_COINS_FROM
     if (match.timestamp < from || match.timestamp >= until) continue;
     add(match.winnerId, MATCH_COINS.play + MATCH_COINS.win + (match.isUpset ? MATCH_COINS.upset : 0) + (streak >= STREAK_FROM ? MATCH_COINS.streak : 0));
     add(match.loserId, MATCH_COINS.play);
+  }
+  return coins;
+}
+
+/** 2026-12-03 18:00 CET: doubles pay from here on, not for games logged before it. */
+export const DOUBLES_COINS_FROM = 1796317200000;
+
+/** What a doubles game pays one player: the same as singles, without the run bonus, since doubles keeps no run. */
+export const doublesCoinsFor = (game: DoublesMatchRecord, won: boolean): number =>
+  game.timestamp < DOUBLES_COINS_FROM ? 0 : MATCH_COINS.play + (won ? MATCH_COINS.win + (game.isUpset ? MATCH_COINS.upset : 0) : 0);
+
+/** Coins each player earned from doubles games. */
+export function deriveDoublesCoins(doubles: DoublesMatchRecord[]): Map<string, number> {
+  const coins = new Map<string, number>();
+  for (const game of doubles) {
+    [...game.teamA, ...game.teamB].forEach((id, index) => {
+      const amount = doublesCoinsFor(game, (index < 2) === (game.winner === 'A'));
+      if (amount > 0) coins.set(id, (coins.get(id) ?? 0) + amount);
+    });
   }
   return coins;
 }
