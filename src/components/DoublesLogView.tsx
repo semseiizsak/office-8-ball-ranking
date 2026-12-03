@@ -10,6 +10,8 @@ interface DoublesLogViewProps {
   /** Resolves with the stored game, or null when it could not be logged. */
   onRecord: (teamA: [string, string], teamB: [string, string], winner: 'A' | 'B') => Promise<DoublesMatchRecord | null>;
   onDone: () => void;
+  /** Somebody already on the first team, usually whoever opened the sheet. */
+  initialPlayerId?: string;
 }
 
 const first = (name: string) => name.split(' ')[0];
@@ -19,8 +21,8 @@ const first = (name: string) => name.split(' ')[0];
  * the next two the other, then tap the team that won. Every card says what
  * the game is worth before it is logged, the same as singles.
  */
-export const DoublesLogView: React.FC<DoublesLogViewProps> = ({ players, isSubmitting, onRecord, onDone }) => {
-  const [picked, setPicked] = useState<string[]>([]);
+export const DoublesLogView: React.FC<DoublesLogViewProps> = ({ players, isSubmitting, onRecord, onDone, initialPlayerId }) => {
+  const [picked, setPicked] = useState<string[]>(initialPlayerId && players.some((player) => player.id === initialPlayerId) ? [initialPlayerId] : []);
   const [logged, setLogged] = useState<DoublesMatchRecord | null>(null);
   const sorted = [...players].sort((a, b) => b.elo - a.elo);
   const byId = new Map(players.map((player) => [player.id, player]));

@@ -24,6 +24,10 @@ interface MatchLoggerSheetProps {
   /** Present when a doubles game can be logged here: not while settling a challenge. */
   onRecordDoubles?: (teamA: [string, string], teamB: [string, string], winner: 'A' | 'B') => Promise<DoublesMatchRecord | null>;
   onClose: () => void;
+  /** Which kind of game the sheet opens on. */
+  initialMode?: '1v1' | '2v2';
+  /** Put on the first doubles team when the sheet opens on 2v2. */
+  doublesPlayerId?: string;
 }
 
 /**
@@ -41,8 +45,10 @@ export const MatchLoggerSheet: React.FC<MatchLoggerSheetProps> = ({
   onRecordMatch,
   onRecordDoubles,
   onClose,
+  initialMode = '1v1',
+  doublesPlayerId,
 }) => {
-  const [mode, setMode] = useState<'1v1' | '2v2'>('1v1');
+  const [mode, setMode] = useState<'1v1' | '2v2'>(initialMode);
   return (
   <div role="dialog" aria-modal="true" aria-label="Log a match" className="fixed inset-0 z-[58] flex items-end justify-center">
     <button type="button" aria-label="Close" onClick={onClose} disabled={isSubmitting} className="anim-fade absolute inset-0 bg-black/60" />
@@ -81,7 +87,7 @@ export const MatchLoggerSheet: React.FC<MatchLoggerSheetProps> = ({
       </div>
       <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-[calc(var(--safe-bottom)+1.5rem)] pt-3">
         {mode === '2v2' && onRecordDoubles ? (
-          <DoublesLogView players={players} isSubmitting={isSubmitting} onRecord={onRecordDoubles} onDone={onClose} />
+          <DoublesLogView players={players} isSubmitting={isSubmitting} onRecord={onRecordDoubles} onDone={onClose} initialPlayerId={doublesPlayerId} />
         ) : (
         <LogMatchView
           players={players}

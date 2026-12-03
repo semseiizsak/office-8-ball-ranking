@@ -147,6 +147,9 @@ export default function App() {
   const [isLoggingMatch, setIsLoggingMatch] = useState(false);
   /** The log sheet, opened over the arena rather than living in the tab bar. */
   const [isLoggerOpen, setIsLoggerOpen] = useState(false);
+  /** Calling out starts with one question: one on one, or doubles. */
+  const [pickingCallout, setPickingCallout] = useState(false);
+  const [loggerMode, setLoggerMode] = useState<'1v1' | '2v2'>('1v1');
   const [showAddPlayer, setShowAddPlayer] = useState(false);
   /**
    * Synchronous lock on match submission.
@@ -1398,6 +1401,7 @@ export default function App() {
     }
     // Only a logger opened from a specific challenge settles that challenge.
     setActiveChallengeId(options?.challengeId);
+    setLoggerMode('1v1');
     setActiveTab('arena');
     setIsLoggerOpen(true);
   };
@@ -1778,7 +1782,7 @@ export default function App() {
                 challenges={challenges}
                 currentPlayer={currentPlayer}
                 onSelectPlayer={(player) => setDossierPlayer(player)}
-                onIssueChallenge={() => setChallengeTarget({})}
+                onIssueChallenge={() => setPickingCallout(true)}
                 onRespond={handleRespondToChallenge}
                 onCancel={handleCancelChallenge}
                 onPredict={handlePredict}
@@ -1912,6 +1916,8 @@ export default function App() {
             }}
             onRecordMatch={handleRecordMatch}
             onRecordDoubles={activeChallengeId ? undefined : handleRecordDoubles}
+            initialMode={activeChallengeId ? '1v1' : loggerMode}
+            doublesPlayerId={currentPlayer?.id}
             onClose={() => setIsLoggerOpen(false)}
           />
         )}
@@ -2114,6 +2120,37 @@ export default function App() {
 
         {showAddPlayer && (
           <AddPlayerModal onAdd={handleAddPlayer} onClose={() => setShowAddPlayer(false)} />
+        )}
+
+        {pickingCallout && (
+          <Sheet title="Call out" onClose={() => setPickingCallout(false)} z={56}>
+            <div className="grid grid-cols-2 gap-2 pb-2">
+              {([
+                ['1v1', 'One on one', 'Send a callout, they answer'],
+                ['2v2', 'Doubles', 'Pick the four and log it'],
+              ] as const).map(([value, label, hint]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    setPickingCallout(false);
+                    if (value === '1v1') {
+                      setChallengeTarget({});
+                    } else {
+                      setActiveChallengeId(undefined);
+                      setLoggerMode('2v2');
+                      setIsLoggerOpen(true);
+                    }
+                  }}
+                  className="press grid justify-items-center gap-1.5 rounded-2xl bg-surface px-3 py-5 text-center transition-colors hover:bg-[#1C1C1C]"
+                >
+                  <span className="font-display text-[34px] font-extrabold uppercase leading-none">{value}</span>
+                  <span className="text-[13px] font-extrabold uppercase tracking-[0.08em]">{label}</span>
+                  <span className="text-xs font-semibold text-white/55">{hint}</span>
+                </button>
+              ))}
+            </div>
+          </Sheet>
         )}
 
         {challengeTarget && (
