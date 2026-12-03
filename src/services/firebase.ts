@@ -1074,6 +1074,14 @@ const toChallenge = (id: string, data: Record<string, unknown>, now: number): Ch
   };
 };
 
+/**
+ * Only the challenges still in play. Sending, answering and starting a
+ * challenge each used to read the whole history to check for a clash, which is
+ * every challenge ever made, on a database with a daily read allowance.
+ */
+const openChallengesQuery = () =>
+  query(challengesCollection, where('status', 'in', ['pending', 'accepted', 'live'] satisfies ChallengeStatus[]));
+
 export async function getChallenges(): Promise<Challenge[]> {
   const snapshot = await getDocsFromServer(query(challengesCollection, orderBy('createdAt', 'desc')));
   const now = Date.now();
@@ -1135,7 +1143,7 @@ export async function createChallenge(params: {
   stakes: ChallengeStakes;
 }): Promise<Challenge> {
   const challengeRef = doc(challengesCollection);
-  const existing = await getDocs(query(challengesCollection, orderBy('createdAt', 'desc')));
+  const existing = await getDocs(openChallengesQuery());
   const activeStatuses: ChallengeStatus[] = ['pending', 'accepted'];
   const hasActiveChallenge = existing.docs.some((challengeDoc) => {
     const challenge = toChallenge(challengeDoc.id, challengeDoc.data(), Date.now());
@@ -1180,7 +1188,7 @@ export async function createDoublesChallenge(params: {
   const ids = four.map((player) => player.id);
   if (new Set(ids).size !== 4) throw new Error('A doubles game needs four different players.');
   const now = Date.now();
-  const existing = await getDocs(query(challengesCollection, orderBy('createdAt', 'desc')));
+  const existing = await getDocs(openChallengesQuery());
   const all = existing.docs.map((challengeDoc) => toChallenge(challengeDoc.id, challengeDoc.data(), now));
   const blocking: ChallengeStatus[] = params.live ? ['live'] : ['pending', 'accepted'];
   const clash = all.find((challenge) => blocking.includes(challenge.status) && ids.some((id) => isInChallenge(challenge, id)));
@@ -1222,7 +1230,7 @@ export async function respondToChallenge(
     const challenge = toChallenge(snapshot.id, snapshot.data(), Date.now());
     if (challenge.status !== 'pending') throw new Error('This challenge is no longer waiting for a response.');
     if (status === 'accepted') {
-      const active = await getDocs(query(challengesCollection, orderBy('createdAt', 'desc')));
+      const active = await getDocs(openChallengesQuery());
       const conflicting = active.docs.some((challengeDoc) => {
         if (challengeDoc.id === challengeId) return false;
         const other = toChallenge(challengeDoc.id, challengeDoc.data(), Date.now());
@@ -1252,7 +1260,7 @@ export async function startInstantMatch(params: {
 }): Promise<Challenge> {
   if (params.challenger.id === params.opponent.id) throw new Error('Pick somebody else to play.');
   const now = Date.now();
-  const snapshot = await getDocs(query(challengesCollection, orderBy('createdAt', 'desc')));
+  const snapshot = await getDocs(openChallengesQuery());
   const all = snapshot.docs.map((challengeDoc) => toChallenge(challengeDoc.id, challengeDoc.data(), now));
   const pair = new Set([params.challenger.id, params.opponent.id]);
 
