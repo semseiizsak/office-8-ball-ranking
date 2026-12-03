@@ -30,6 +30,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  DoublesMatchRecord,
   Challenge,
   ChallengeStakes,
   ChallengeStatus,
@@ -47,7 +48,7 @@ import {
   Pocket,
   POCKETS,
 } from '../types';
-import { calculateMatchElo } from '../utils/elo';
+import { calculateDoublesElo, calculateMatchElo } from '../utils/elo';
 import { OfflineMatch, offlineMatchDocId, planSync } from '../utils/outbox';
 import { firebaseConfig } from './firebaseConfig';
 import {
@@ -139,6 +140,7 @@ export function getMessagingOrNull(): Messaging | null {
 
 const playersCollection = collection(db, 'players');
 const matchesCollection = collection(db, 'matches');
+const doublesCollection = collection(db, 'doublesMatches');
 const challengesCollection = collection(db, 'challenges');
 /** The office-wide chat on the Ranks tab and the kiosk's idle screen. */
 const lobbyCollection = collection(db, 'lobby');
@@ -220,6 +222,38 @@ const toMatch = (id: string, data: Record<string, unknown>): MatchRecord => ({
   winnerBall: data.winnerBall === 'solids' || data.winnerBall === 'stripes' ? data.winnerBall : undefined,
   lastPocket: POCKETS.includes(data.lastPocket as Pocket) ? (data.lastPocket as Pocket) : undefined,
 });
+
+const toPair = (value: unknown): [string, string] => {
+  const list = Array.isArray(value) ? value.map(String) : [];
+  return [list[0] ?? '', list[1] ?? ''];
+};
+const toNumberMap = (value: unknown): Record<string, number> =>
+  Object.fromEntries(Object.entries((value as Record<string, unknown>) ?? {}).map(([id, entry]) => [id, Number(entry)]));
+
+const toDoubles = (id: string, data: Record<string, unknown>): DoublesMatchRecord => ({
+  id,
+  timestamp: new Date(timestampToIso(data.timestamp)).getTime(),
+  mode: '2v2',
+  teamA: toPair(data.teamA),
+  teamB: toPair(data.teamB),
+  winner: data.winner === 'B' ? 'B' : 'A',
+  names: Object.fromEntries(Object.entries((data.names as Record<string, unknown>) ?? {}).map(([playerId, name]) => [playerId, String(name)])),
+  eloBefore: toNumberMap(data.eloBefore),
+  eloAfter: toNumberMap(data.eloAfter),
+  eloDelta: Number(data.eloDelta ?? 0),
+  isUpset: Boolean(data.isUpset),
+  loggedById: data.loggedById ? String(data.loggedById) : undefined,
+});
+
+/** The replayed fields of a doubles game, to tell whether a stored one needs rewriting. */
+const replayedDoublesFields = (game: DoublesMatchRecord) => ({
+  eloBefore: game.eloBefore,
+  eloAfter: game.eloAfter,
+  eloDelta: game.eloDelta,
+  isUpset: game.isUpset,
+});
+const doublesMoved = (left: DoublesMatchRecord, right: DoublesMatchRecord): boolean =>
+  JSON.stringify(replayedDoublesFields(left)) !== JSON.stringify(replayedDoublesFields(right));
 
 interface LeagueState {
   crownHolderId: string | null;
@@ -346,9 +380,19 @@ export function subscribeToMatches(
 }
 
 
+export function subscribeToDoublesMatches(
+  onChange: (doubles: DoublesMatchRecord[]) => void,
+  onError?: (error: Error) => void
+): () => void {
+  return onSnapshot(query(doublesCollection, orderBy('timestamp', 'desc')), (snapshot) => {
+    onChange(snapshot.docs.map((entry) => toDoubles(entry.id, entry.data({ serverTimestamps: 'estimate' }))));
+  }, onError);
+}
+
 export interface MatchMutationResult {
   players: Player[];
   matches: MatchRecord[];
+  doubles: DoublesMatchRecord[];
 }
 
 /**
@@ -359,46 +403,55 @@ export interface MatchMutationResult {
  * logged correctly the first time — crown reigns and bounties included.
  */
 async function mutateMatch(
-  matchId: string,
+  matchId: string | null,
   season: Season,
-  winnerId?: string
+  winnerId?: string,
+  /** Deleting a doubles game instead of touching a singles one. */
+  doublesId?: string
 ): Promise<MatchMutationResult> {
-  const [playerIndex, matchIndex] = await Promise.all([
+  const [playerIndex, matchIndex, doublesIndex] = await Promise.all([
     getDocs(playersCollection),
     getDocs(matchesCollection),
+    getDocs(doublesCollection),
   ]);
+  const doublesRefs = doublesIndex.docs.map((entry) => doc(doublesCollection, entry.id));
   const playerRefs = playerIndex.docs.map((playerDoc) => doc(db, 'players', playerDoc.id));
   const matchRefs = matchIndex.docs.map((matchDoc) => doc(db, 'matches', matchDoc.id));
   const challengeIndex = await getDocs(challengesCollection);
   const challengeRefs = challengeIndex.docs.map((challengeDoc) => doc(db, 'challenges', challengeDoc.id));
 
   return runTransaction(db, async (transaction) => {
-    const [playerSnapshot, matchSnapshot, challengeSnapshot] = await Promise.all([
+    const [playerSnapshot, matchSnapshot, challengeSnapshot, doublesSnapshot] = await Promise.all([
       Promise.all(playerRefs.map((playerRef) => transaction.get(playerRef))),
       Promise.all(matchRefs.map((matchRef) => transaction.get(matchRef))),
       Promise.all(challengeRefs.map((challengeRef) => transaction.get(challengeRef))),
+      Promise.all(doublesRefs.map((doublesRef) => transaction.get(doublesRef))),
     ]);
-
-    const existingMatch = matchSnapshot.find((matchDoc) => matchDoc.id === matchId);
-    if (!existingMatch) throw new Error('Match not found');
 
     const roster = playerSnapshot.map((playerDoc) => toPlayer(playerDoc.id, playerDoc.data()));
     const existingMatches = matchSnapshot.map((matchDoc) => toMatch(matchDoc.id, matchDoc.data()));
+    const existingDoubles = doublesSnapshot
+      .filter((entry) => entry.exists())
+      .map((entry) => toDoubles(entry.id, entry.data()!));
 
     // Only the running season is replayable. An archived season's standings are
     // a record of what happened and must not move under a later correction.
-    const target = existingMatches.find((match) => match.id === matchId)!;
-    if (matchesInSeason([target], season).length === 0) {
+    const target = matchId ? existingMatches.find((match) => match.id === matchId) ?? null : null;
+    const doublesTarget = doublesId ? existingDoubles.find((game) => game.id === doublesId) ?? null : null;
+    if (!target && !doublesTarget) throw new Error('Match not found');
+    if (matchesInSeason([(target ?? doublesTarget)!], season).length === 0) {
       throw new Error('That match belongs to a closed season and can no longer be edited');
     }
 
     const seasonMatches = matchesInSeason(existingMatches, season);
     const nextMatches = seasonMatches
       .filter((match) => match.id !== matchId)
-      .concat(winnerId ? [{ ...target, winnerId }] : []);
+      .concat(target && winnerId ? [{ ...target, winnerId }] : []);
+    const nextDoubles = matchesInSeason(existingDoubles, season).filter((game) => game.id !== doublesId);
 
-    const replay = runLeagueReplay(roster.map((player) => player.id), nextMatches, season.startingElo);
+    const replay = runLeagueReplay(roster.map((player) => player.id), nextMatches, season.startingElo, nextDoubles);
     const rebuiltMatches = new Map(replay.matches.map((match) => [match.id, match]));
+    const storedDoubles = new Map(existingDoubles.map((game) => [game.id, game]));
 
     const players = roster.map((player) => {
       const member = replay.members.get(player.id);
@@ -445,13 +498,15 @@ async function mutateMatch(
           bountyCollected: match.bountyCollected,
           isUpset: match.isUpset,
           // A new winner played the other group.
-          ...(match.id === matchId && target.winnerBall && target.winnerId !== winnerId
+          ...(target && match.id === matchId && target.winnerBall && target.winnerId !== winnerId
             ? { winnerBall: target.winnerBall === 'solids' ? 'stripes' : 'solids' }
             : {}),
         });
       }
-    } else {
-      transaction.delete(doc(db, 'matches', matchId));
+    } else if (doublesTarget) {
+      transaction.delete(doc(doublesCollection, doublesTarget.id));
+    } else if (target) {
+      transaction.delete(doc(db, 'matches', target.id));
       if (target.challengeId) {
         const linkedChallenge = challengeSnapshot.find((challengeDoc) => challengeDoc.id === target.challengeId);
         if (linkedChallenge?.exists()) {
@@ -462,6 +517,12 @@ async function mutateMatch(
           });
         }
       }
+    }
+
+    // Doubles games after the changed one were played on different ratings.
+    for (const game of replay.doubles) {
+      const before = storedDoubles.get(game.id);
+      if (before && doublesMoved(before, game)) transaction.update(doc(doublesCollection, game.id), replayedDoublesFields(game));
     }
 
     // The replay is authoritative for the crown too, so an edited or deleted
@@ -476,6 +537,7 @@ async function mutateMatch(
     return {
       players,
       matches: [...rebuiltMatches.values()].sort((left, right) => right.timestamp - left.timestamp),
+      doubles: replay.doubles,
     };
   });
 }
@@ -483,6 +545,7 @@ async function mutateMatch(
 export const updateMatchWinner = (matchId: string, season: Season, winnerId: string) =>
   mutateMatch(matchId, season, winnerId);
 export const deleteMatch = (matchId: string, season: Season) => mutateMatch(matchId, season);
+export const deleteDoublesMatch = (doublesId: string, season: Season) => mutateMatch(null, season, undefined, doublesId);
 
 /** One read, straight to the server: does the league answer at all right now? */
 export async function pingLeague(): Promise<void> {
@@ -526,7 +589,12 @@ const replayedFields = (match: MatchRecord) => ({
  */
 export async function syncOfflineMatches(entries: OfflineMatch[], season: Season): Promise<OfflineSyncResult> {
   return runTransaction(db, async (transaction) => {
-    const [playerIndex, matchIndex] = await Promise.all([getDocsFromServer(playersCollection), getDocsFromServer(matchesCollection)]);
+    const [playerIndex, matchIndex, doublesIndex] = await Promise.all([
+      getDocsFromServer(playersCollection),
+      getDocsFromServer(matchesCollection),
+      getDocsFromServer(doublesCollection),
+    ]);
+    const storedDoubles = doublesIndex.docs.map((entry) => toDoubles(entry.id, entry.data()));
     const playerRefs = playerIndex.docs.map((playerDoc) => doc(db, 'players', playerDoc.id));
     const playerDocs = await Promise.all(playerRefs.map((playerRef) => transaction.get(playerRef)));
     const roster = playerDocs.filter((entry) => entry.exists()).map((entry) => toPlayer(entry.id, entry.data()!));
@@ -568,8 +636,12 @@ export async function syncOfflineMatches(entries: OfflineMatch[], season: Season
     }));
 
     const seasonMatches = matchesInSeason([...stored, ...fresh], season);
-    const replay = runLeagueReplay(roster.map((player) => player.id), seasonMatches, season.startingElo);
+    const replay = runLeagueReplay(roster.map((player) => player.id), seasonMatches, season.startingElo, matchesInSeason(storedDoubles, season));
     const rebuilt = new Map(replay.matches.map((match) => [match.id, match]));
+    for (const game of replay.doubles) {
+      const before = storedDoubles.find((entry) => entry.id === game.id);
+      if (before && doublesMoved(before, game)) transaction.update(doc(doublesCollection, game.id), replayedDoublesFields(game));
+    }
     const storedById = new Map(stored.map((match) => [match.id, match]));
 
     const players = roster.map((player) => {
@@ -812,6 +884,96 @@ export async function logMatch(
       winnerNewElo: winnerElo,
       loserNewElo: loserElo,
       isUpset: elo.isUpset,
+      crownChangedHands,
+      newCrownHolderId: newLeader,
+    };
+  });
+}
+
+export interface LogDoublesResult {
+  match: DoublesMatchRecord;
+  players: Player[];
+  crownChangedHands: boolean;
+  newCrownHolderId: string | null;
+}
+
+/**
+ * Records a doubles game: four ratings move on the one ladder, each by the
+ * same amount, at half the weight of a singles game. No bounty is paid and no
+ * streak is touched; see the replay for why.
+ */
+export async function logDoublesMatch(
+  teamA: [string, string],
+  teamB: [string, string],
+  winner: 'A' | 'B',
+  loggedById?: string
+): Promise<LogDoublesResult> {
+  const ids = [...teamA, ...teamB];
+  if (ids.some((id) => !id) || new Set(ids).size !== 4) throw new Error('A doubles game needs four different players');
+
+  const rosterSnapshot = await getDocsFromServer(playersCollection);
+  const others = rosterSnapshot.docs
+    .map((playerDoc) => toPlayer(playerDoc.id, playerDoc.data()))
+    .filter((player) => !ids.includes(player.id));
+  const refs = ids.map((id) => doc(db, 'players', id));
+  const matchRef = doc(doublesCollection);
+
+  return runTransaction(db, async (transaction) => {
+    const [stateDoc, ...playerDocs] = await Promise.all([transaction.get(leagueStateRef), ...refs.map((ref) => transaction.get(ref))]);
+    if (playerDocs.some((entry) => !entry.exists())) throw new Error('Players not found');
+    const state = toLeagueState(stateDoc.data());
+    const four = playerDocs.map((entry) => toPlayer(entry.id, entry.data()!));
+    const now = Date.now();
+
+    const result = calculateDoublesElo([four[0].elo, four[1].elo], [four[2].elo, four[3].elo], winner);
+    const next = four.map((player, index) => {
+      const won = (index < 2) === (winner === 'A');
+      const elo = won ? player.elo + result.delta : Math.max(100, player.elo - result.delta);
+      return {
+        ...player,
+        elo,
+        peakElo: Math.max(player.peakElo, elo),
+        wins: player.wins + (won ? 1 : 0),
+        losses: player.losses + (won ? 0 : 1),
+        lastPlayedAt: now,
+      };
+    });
+
+    const players = [...others, ...next];
+    const newLeader = leaderOf(players.map((player) => ({ id: player.id, elo: player.elo, played: player.wins + player.losses })));
+    const crownChangedHands = newLeader !== state.crownHolderId;
+
+    const matchData = {
+      mode: '2v2',
+      teamA,
+      teamB,
+      winner,
+      names: Object.fromEntries(four.map((player) => [player.id, player.name])),
+      eloBefore: Object.fromEntries(four.map((player) => [player.id, player.elo])),
+      eloAfter: Object.fromEntries(next.map((player) => [player.id, player.elo])),
+      eloDelta: result.delta,
+      isUpset: result.isUpset,
+      ...(loggedById ? { loggedById } : {}),
+      timestamp: serverTimestamp(),
+    };
+
+    next.forEach((player, index) =>
+      transaction.update(refs[index], {
+        elo: player.elo,
+        peakElo: player.peakElo,
+        wins: player.wins,
+        losses: player.losses,
+        lastPlayedAt: player.lastPlayedAt,
+      })
+    );
+    transaction.set(matchRef, matchData);
+    if (crownChangedHands) {
+      transaction.set(leagueStateRef, { crownHolderId: newLeader, crownSince: now, updatedAt: serverTimestamp() });
+    }
+
+    return {
+      match: toDoubles(matchRef.id, { ...matchData, timestamp: new Date(now).toISOString() }),
+      players,
       crownChangedHands,
       newCrownHolderId: newLeader,
     };

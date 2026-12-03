@@ -60,6 +60,9 @@ import {
   setMatchReaction,
   startNewSeason,
   logMatch,
+  logDoublesMatch,
+  deleteDoublesMatch,
+  subscribeToDoublesMatches,
   pingLeague,
   syncOfflineMatches,
   resolveChallenge,
@@ -146,6 +149,9 @@ export const poolService = {
     winnerBall?: 'solids' | 'stripes';
     lastPocket?: Pocket;
   }) => logMatch(params.playerAId, params.playerBId, params.winnerId, params.modifiers, params.challengeId, params.winnerBall, params.lastPocket),
+  logDoublesMatch,
+  deleteDoublesMatch: (doublesId: string, season: Season) => deleteDoublesMatch(doublesId, season),
+  subscribeToDoublesMatches,
   setMatchReaction,
   subscribeToMatches,
   subscribeToMatchComments,

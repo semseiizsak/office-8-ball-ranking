@@ -1,5 +1,5 @@
-import { Challenge, MatchRecord, Player, Season } from '../types';
-import { calculateMatchElo } from './elo';
+import { Challenge, DoublesMatchRecord, MatchRecord, Player, Season } from '../types';
+import { calculateDoublesElo, calculateMatchElo } from './elo';
 import { ChipsState, deriveChips } from './chips';
 
 export const DAY_MS = 86_400_000;
@@ -86,7 +86,7 @@ export const isFinalDay = (endsAt: number, now: number): boolean =>
   endsAt > now && calendarDaysBetween(now, endsAt) === 0;
 
 /** Matches belonging to a season's window. */
-export function matchesInSeason(matches: MatchRecord[], season: Season | null): MatchRecord[] {
+export function matchesInSeason<T extends { timestamp: number }>(matches: T[], season: Season | null): T[] {
   if (!season) return matches;
   return matches.filter(
     (match) =>
@@ -161,6 +161,8 @@ export interface LeagueReplay {
   reigns: CrownReign[];
   /** Match snapshots rewritten to agree with the replayed ratings. */
   matches: MatchRecord[];
+  /** Doubles games, rewritten the same way. */
+  doubles: DoublesMatchRecord[];
 }
 
 const createMember = (id: string, startingElo: number): MemberState => ({
@@ -202,7 +204,8 @@ const rankMap = (members: Map<string, MemberState>): Map<string, number> => {
 export function runLeagueReplay(
   playerIds: string[],
   matchRecords: MatchRecord[],
-  startingElo: Record<string, number> = {}
+  startingElo: Record<string, number> = {},
+  doublesRecords: DoublesMatchRecord[] = []
 ): LeagueReplay {
   const members = new Map(
     playerIds.map((id) => [id, createMember(id, startingElo[id] ?? BASE_ELO)])
@@ -210,9 +213,79 @@ export function runLeagueReplay(
   const reigns: CrownReign[] = [];
   let crownHolderId: string | null = null;
 
+  /**
+   * A doubles game moves four ratings on the same ladder, at half the weight
+   * of a singles game. It counts as a win or a loss and as having played, but
+   * it leaves streaks, form and the bounty alone: those stay a record of what
+   * a player did on their own, and a bounty that a partner could help collect
+   * or dump would be farmed.
+   */
+  const playDoubles = (game: DoublesMatchRecord): DoublesMatchRecord => {
+    const ids = [...game.teamA, ...game.teamB];
+    const four = ids.map((id) => members.get(id));
+    if (four.some((member) => !member) || new Set(ids).size !== 4) return game;
+    const [a1, a2, b1, b2] = four as MemberState[];
+
+    const ranksBefore = rankMap(members);
+    const eloBefore = Object.fromEntries(ids.map((id, index) => [id, (four[index] as MemberState).elo]));
+    const result = calculateDoublesElo([a1.elo, a2.elo], [b1.elo, b2.elo], game.winner);
+    const winners = game.winner === 'A' ? [a1, a2] : [b1, b2];
+    const losers = game.winner === 'A' ? [b1, b2] : [a1, a2];
+
+    for (const member of winners) {
+      member.elo += result.delta;
+      member.wins += 1;
+    }
+    for (const member of losers) {
+      member.elo = Math.max(100, member.elo - result.delta);
+      member.losses += 1;
+    }
+    for (const member of [...winners, ...losers]) {
+      member.peakElo = Math.max(member.peakElo, member.elo);
+      member.lastPlayedAt = game.timestamp;
+      member.matchesPlayed += 1;
+    }
+
+    const ranksAfter = rankMap(members);
+    for (const member of [...winners, ...losers]) {
+      const before = ranksBefore.get(member.id);
+      const after = ranksAfter.get(member.id);
+      member.rankDefence = before === undefined || after === undefined ? 0 : after <= before ? member.rankDefence + 1 : 0;
+      member.bestRankDefence = Math.max(member.bestRankDefence, member.rankDefence);
+    }
+
+    // The crown follows the top of the ladder, so doubles can move it. The new
+    // holder starts a fresh reign; nobody is paid for it.
+    const leaderId = [...ranksAfter.entries()].find(([, rank]) => rank === 1)?.[0] ?? null;
+    if (leaderId !== crownHolderId) {
+      const openReign = reigns.length > 0 ? reigns[reigns.length - 1] : null;
+      if (openReign && openReign.endedAt === null) openReign.endedAt = game.timestamp;
+      if (leaderId) reigns.push({ playerId: leaderId, startedAt: game.timestamp, endedAt: null, defences: 0 });
+      crownHolderId = leaderId;
+    }
+
+    return {
+      ...game,
+      eloBefore,
+      eloAfter: Object.fromEntries(ids.map((id, index) => [id, (four[index] as MemberState).elo])),
+      eloDelta: result.delta,
+      isUpset: result.isUpset,
+    };
+  };
+
+  // Singles and doubles are played out in one line, in the order they happened.
+  const doubles: DoublesMatchRecord[] = [];
+  const pendingDoubles = [...doublesRecords].sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id));
+  const playDoublesUntil = (timestamp: number) => {
+    while (pendingDoubles.length > 0 && pendingDoubles[0].timestamp <= timestamp) {
+      doubles.push(playDoubles(pendingDoubles.shift()!));
+    }
+  };
+
   const ordered = [...matchRecords].sort((left, right) => left.timestamp - right.timestamp);
 
   const matches = ordered.map((match) => {
+    playDoublesUntil(match.timestamp - 1);
     const winnerId = match.winnerId;
     const loserId = match.winnerId === match.playerAId ? match.playerBId : match.playerAId;
     const winner = members.get(winnerId);
@@ -304,7 +377,9 @@ export function runLeagueReplay(
     };
   });
 
-  return { members, reigns, matches };
+  playDoublesUntil(Infinity);
+
+  return { members, reigns, matches, doubles };
 }
 
 export interface CrownState {
@@ -396,9 +471,10 @@ export function deriveLeagueInsights(
   matches: MatchRecord[],
   challenges: Challenge[],
   now: number = Date.now(),
-  startingElo: Record<string, number> = {}
+  startingElo: Record<string, number> = {},
+  doubles: DoublesMatchRecord[] = []
 ): LeagueInsights {
-  const replay = runLeagueReplay(players.map((player) => player.id), matches, startingElo);
+  const replay = runLeagueReplay(players.map((player) => player.id), matches, startingElo, doubles);
   const byId = new Map(players.map((player) => [player.id, player]));
   const weekAgo = now - 7 * DAY_MS;
 

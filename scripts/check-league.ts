@@ -665,5 +665,56 @@ eq('calls: closed on a settled match', callsOpen({ status: 'played', startedAt: 
 
 }
 
+// --- doubles ---
+{
+  const { calculateDoublesElo } = await import('../src/utils/elo');
+  const { defaultSeasonEnd } = await import('../src/utils/league');
+  const four = ['A', 'B', 'C', 'D'];
+  const mkDoubles = (id: string, teamA: [string, string], teamB: [string, string], winner: 'A' | 'B', atMs: number) => ({
+    id, timestamp: atMs, mode: '2v2' as const, teamA, teamB, winner,
+    names: {}, eloBefore: {}, eloAfter: {}, eloDelta: 0, isUpset: false,
+  });
+
+  eq('doubles: even teams move 8, half of a singles 16', calculateDoublesElo([1000, 1000], [1000, 1000], 'A').delta, 8);
+  eq('doubles: favourites (1100 v 950) take 5', calculateDoublesElo([1200, 1000], [1000, 900], 'A').delta, 5);
+  eq('doubles: underdogs (950 v 1100) take 11', calculateDoublesElo([1200, 1000], [1000, 900], 'B').delta, 11);
+  eq('doubles: that underdog win is an upset', calculateDoublesElo([1200, 1000], [1000, 900], 'B').isUpset, true);
+  eq('doubles: never less than a point', calculateDoublesElo([1800, 1800], [900, 900], 'A').delta, 1);
+
+  const d1 = runLeagueReplay(four, [], {}, [mkDoubles('d1', ['A', 'B'], ['C', 'D'], 'A', T0)]);
+  eq('doubles: both winners up 8, both losers down 8',
+     four.map((id) => d1.members.get(id)!.elo), [1008, 1008, 992, 992]);
+  eq('doubles: counts as a win and a loss', [d1.members.get('A')!.wins, d1.members.get('C')!.losses], [1, 1]);
+  eq('doubles: leaves the streak and the form alone', [d1.members.get('A')!.currentStreak, d1.members.get('A')!.recentForm.length], [0, 0]);
+  eq('doubles: counts as having played', d1.members.get('D')!.lastPlayedAt, T0);
+  eq('doubles: the game is rewritten with what happened',
+     [d1.doubles[0].eloDelta, d1.doubles[0].eloBefore.C, d1.doubles[0].eloAfter.C], [8, 1000, 992]);
+  eq('doubles: zero sum', four.reduce((sum, id) => sum + d1.members.get(id)!.elo, 0), 4000);
+
+  // Singles and doubles interleave by time: the doubles game sees the ratings the singles game left.
+  const mixed = runLeagueReplay(four, [mkMatch('A', 'C', 'A', T0), mkMatch('B', 'D', 'B', T0 + 2 * 3600_000)], {},
+    [mkDoubles('d2', ['A', 'B'], ['C', 'D'], 'B', T0 + 3600_000)]);
+  eq('doubles: played in order between singles', mixed.doubles[0].eloBefore, { A: 1016, B: 1000, C: 984, D: 1000 });
+  eq('doubles: the later singles game starts from the doubles result', mixed.matches[1].playerAEloBefore, 1000 - mixed.doubles[0].eloDelta);
+
+  // No bounty changes hands in doubles, however long the holder has reigned.
+  const reign = [mkMatch('A', 'B', 'A', T0), mkMatch('A', 'C', 'A', T0 + 3600_000)];
+  const afterReign = runLeagueReplay(four, reign, {}, [mkDoubles('d3', ['A', 'D'], ['B', 'C'], 'B', T0 + 10 * DAY_MS)]);
+  const aBefore = runLeagueReplay(four, reign).members.get('A')!.elo;
+  eq('doubles: the crown holder loses only the doubles delta, no bounty',
+     aBefore - afterReign.members.get('A')!.elo, afterReign.doubles[0].eloDelta);
+  eq('doubles: nobody collects a bounty', four.map((id) => afterReign.members.get(id)!.bountyCollected), [0, 0, 0, 0]);
+
+  eq('doubles: a season with none replays exactly as before',
+     JSON.stringify(runLeagueReplay(four, reign, {}, []).matches), JSON.stringify(runLeagueReplay(four, reign).matches));
+  eq('doubles: a game naming somebody twice is left alone',
+     runLeagueReplay(four, [], {}, [mkDoubles('bad', ['A', 'A'], ['C', 'D'], 'A', T0)]).members.get('A')!.elo, 1000);
+
+  const endOf = (iso: string) => new Date(defaultSeasonEnd(new Date(iso).getTime())).toDateString();
+  eq('season end: opened late October, ends the last weekday of November', endOf('2026-10-30T17:00:00'), 'Mon Nov 30 2026');
+  eq('season end: opened in December, ends New Year\'s Eve', endOf('2026-12-03T14:00:00'), 'Thu Dec 31 2026');
+  eq('season end: a weekend month end falls back to Friday', endOf('2027-01-29T17:00:00'), 'Fri Feb 26 2027');
+}
+
 console.log(`\n${ok} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

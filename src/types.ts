@@ -72,6 +72,31 @@ export interface MatchRecord {
   lastPocket?: Pocket;
 }
 
+/**
+ * A doubles game: two against two, on the same ladder as singles.
+ *
+ * Kept in its own collection rather than as a flavour of MatchRecord, so
+ * everything that reads singles (head to head, coins, the cup, the daily
+ * match, cards) cannot mistake it for a one on one between two of the four.
+ */
+export interface DoublesMatchRecord {
+  id: string;
+  timestamp: number;
+  mode: '2v2';
+  teamA: [string, string];
+  teamB: [string, string];
+  winner: 'A' | 'B';
+  /** Names at the time, so the feed still reads after somebody leaves. */
+  names: Record<string, string>;
+  /** Each player's rating around the game, rewritten by the replay. */
+  eloBefore: Record<string, number>;
+  eloAfter: Record<string, number>;
+  /** What each of the four moved by: up for the winners, down for the losers. */
+  eloDelta: number;
+  isUpset: boolean;
+  loggedById?: string;
+}
+
 export interface MatchComment {
   id: string;
   authorId: string;

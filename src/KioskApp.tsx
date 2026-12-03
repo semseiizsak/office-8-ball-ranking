@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dices, QrCode, RotateCw, Trophy } from 'lucide-react';
-import { Challenge, ChallengeStakes, MatchRecord, Player, Pocket, Season } from './types';
+import { Challenge, ChallengeStakes, DoublesMatchRecord, MatchRecord, Player, Pocket, Season } from './types';
 import { poolService } from './services/poolService';
 import { announceJackpot, notifyMany } from './services/notifications';
 import { jackpotTakers, withHeadToHead } from './utils/chips';
@@ -42,6 +42,8 @@ const IDLE_AFTER_MS = 3 * 60_000;
 export default function KioskApp() {
   const [players, setPlayers] = useState<Player[]>([]);
   const [matches, setMatches] = useState<MatchRecord[]>([]);
+  const [doubles, setDoubles] = useState<DoublesMatchRecord[]>([]);
+  useEffect(() => poolService.subscribeToDoublesMatches(setDoubles, (error) => console.warn('Doubles not loaded:', error)), []);
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -191,8 +193,8 @@ export default function KioskApp() {
   const currentSeason = useMemo(() => seasons.find((season) => season.endedAt === null) ?? IMPLICIT_SEASON, [seasons]);
   const seasonMatches = useMemo(() => matchesInSeason(matches, currentSeason), [matches, currentSeason]);
   const league = useMemo(
-    () => deriveLeagueInsights(players, seasonMatches, challenges, clock, currentSeason.startingElo),
-    [players, seasonMatches, challenges, currentSeason, clock]
+    () => deriveLeagueInsights(players, seasonMatches, challenges, clock, currentSeason.startingElo, matchesInSeason(doubles, currentSeason)),
+    [players, seasonMatches, challenges, currentSeason, clock, doubles]
   );
 
   const liveChallenge = useMemo(() => challenges.find((challenge) => challenge.status === 'live') ?? null, [challenges]);

@@ -109,3 +109,31 @@ export function formatStreak(streak: number): string {
   if (streak < 0) return `L${Math.abs(streak)}`;
   return '-';
 }
+
+/**
+ * A doubles game moves each player half as far as a singles game would.
+ *
+ * Two people share every result, so one game says about half as much about
+ * either of them. Halving K also keeps the ladder honest: without it a strong
+ * player could carry a partner up twice as fast as anyone climbs alone.
+ */
+export const DOUBLES_K_SCALE = 0.5;
+
+/** A pair is rated as the mean of the two. */
+export const teamRating = (team: [number, number]): number => (team[0] + team[1]) / 2;
+
+/**
+ * What a doubles game is worth: one number, added to both winners and taken
+ * from both losers. Partners move equally whatever their own ratings, so
+ * there is nothing to gain from who you pair up with beyond the team mean.
+ */
+export function calculateDoublesElo(
+  teamA: [number, number],
+  teamB: [number, number],
+  winner: 'A' | 'B'
+): { delta: number; isUpset: boolean; expectedA: number } {
+  const expectedA = calculateExpectedScore(teamRating(teamA), teamRating(teamB));
+  const expectedWinner = winner === 'A' ? expectedA : 1 - expectedA;
+  const delta = Math.max(1, Math.round(K_FACTOR * DOUBLES_K_SCALE * (1 - expectedWinner)));
+  return { delta, isUpset: expectedWinner < UPSET_EXPECTANCY, expectedA };
+}

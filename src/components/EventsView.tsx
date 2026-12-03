@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Flag, Settings } from 'lucide-react';
 import { WeekAwards } from '../utils/awards';
 import { MatchDetailProps, MatchDetailSheet } from './MatchDetailSheet';
-import { MatchComment, MatchRecord, Player, Season } from '../types';
+import { DoublesMatchRecord, MatchComment, MatchRecord, Player, Season } from '../types';
 import { describeTimeLeft, isFinalDay, matchesInSeason, softResetElo } from '../utils/league';
 import { withoutTemporarilyHiddenMatches } from '../utils/tempHideMatches';
 import { Ball, PlayerAvatar, Sheet } from './ui';
@@ -16,6 +16,9 @@ interface EventsViewProps {
   currentPlayer: Player;
   onEditWinner: (matchId: string, winnerId: string) => Promise<void>;
   onDelete: (matchId: string) => Promise<void>;
+  /** Doubles games, shown in the same feed. */
+  doubles?: DoublesMatchRecord[];
+  onDeleteDoubles?: (doublesId: string) => Promise<void>;
   onEndSeason: () => Promise<void>;
   onReact: (matchId: string, emoji: string | null) => Promise<void>;
   onOpenComments: (matchId: string, onChange: (comments: MatchComment[]) => void) => () => void;
@@ -41,6 +44,8 @@ const formatDate = (value: number) =>
 
 export const EventsView: React.FC<EventsViewProps> = ({
   matches,
+  doubles = [],
+  onDeleteDoubles,
   players,
   season,
   seasons,
@@ -112,22 +117,39 @@ export const EventsView: React.FC<EventsViewProps> = ({
   // All time: every season added together. The Elo starts at 1000 and takes
   // every rating change from every match, with no soft reset between seasons.
   const allSeasons = seasons.some((entry) => entry.id === season.id) ? seasons : [...seasons, season];
-  const seasonOf = (match: MatchRecord) => allSeasons.find((entry) => matchesInSeason([match], entry).length > 0)?.id ?? season.id;
+  const seasonOf = (match: { timestamp: number }) => allSeasons.find((entry) => matchesInSeason([match], entry).length > 0)?.id ?? season.id;
   const allTime = new Map<string, { id: string; name: string; elo: number; wins: number; losses: number; peak: number; seasons: Set<string> }>();
-  [...matches]
+  // Singles and doubles in one line: both move the same rating.
+  const everyGame: Array<{ timestamp: number; sides: Array<{ id: string; name: string; before: number; after: number; won: boolean; season: string }> }> = [
+    ...matches.map((match) => ({
+      timestamp: match.timestamp,
+      sides: [
+        { id: match.playerAId, name: match.playerAName, before: match.playerAEloBefore, after: match.playerAEloAfter, won: match.winnerId === match.playerAId, season: seasonOf(match) },
+        { id: match.playerBId, name: match.playerBName, before: match.playerBEloBefore, after: match.playerBEloAfter, won: match.winnerId === match.playerBId, season: seasonOf(match) },
+      ],
+    })),
+    ...doubles.map((game) => ({
+      timestamp: game.timestamp,
+      sides: [...game.teamA, ...game.teamB].map((id, index) => ({
+        id,
+        name: game.names[id] ?? '?',
+        before: game.eloBefore[id] ?? 0,
+        after: game.eloAfter[id] ?? 0,
+        won: (index < 2) === (game.winner === 'A'),
+        season: seasonOf(game),
+      })),
+    })),
+  ];
+  everyGame
     .sort((a, b) => a.timestamp - b.timestamp)
-    .forEach((match) => {
-      const sides = [
-        { id: match.playerAId, name: match.playerAName, before: match.playerAEloBefore, after: match.playerAEloAfter },
-        { id: match.playerBId, name: match.playerBName, before: match.playerBEloBefore, after: match.playerBEloAfter },
-      ];
+    .forEach(({ sides }) => {
       for (const side of sides) {
         const row = allTime.get(side.id) ?? { id: side.id, name: side.name, elo: 1000, wins: 0, losses: 0, peak: 1000, seasons: new Set<string>() };
         row.elo += side.after - side.before;
         row.peak = Math.max(row.peak, row.elo);
-        if (match.winnerId === side.id) row.wins++;
+        if (side.won) row.wins++;
         else row.losses++;
-        row.seasons.add(seasonOf(match));
+        row.seasons.add(side.season);
         allTime.set(side.id, row);
       }
     });
@@ -147,6 +169,78 @@ export const EventsView: React.FC<EventsViewProps> = ({
   };
 
   const byId = new Map(players.map((player) => [player.id, player]));
+
+  const currentDoubles = matchesInSeason(doubles, season);
+  const [confirmDoubles, setConfirmDoubles] = useState<string | null>(null);
+  const [deletingDoubles, setDeletingDoubles] = useState(false);
+  const removeDoubles = async (id: string) => {
+    if (!onDeleteDoubles || deletingDoubles) return;
+    try {
+      setDeletingDoubles(true);
+      await onDeleteDoubles(id);
+      setConfirmDoubles(null);
+    } catch {
+      setError('Could not delete that game.');
+    } finally {
+      setDeletingDoubles(false);
+    }
+  };
+
+  /** A doubles game in the feed: two pairs, what each player moved by, and a way to take it back. */
+  const renderDoubles = (game: DoublesMatchRecord, index: number) => {
+    const winners = game.winner === 'A' ? game.teamA : game.teamB;
+    const losers = game.winner === 'A' ? game.teamB : game.teamA;
+    const pair = (ids: [string, string], won: boolean) => (
+      <div className="grid min-w-0 justify-items-center gap-1.5 text-center">
+        <span className="flex -space-x-2">
+          {ids.map((id) => (
+            <PlayerAvatar key={id} player={byId.get(id) ?? { id, name: game.names[id] ?? '?', avatarUrl: '' }} size={40} />
+          ))}
+        </span>
+        <span className={`max-w-full truncate text-[13px] font-bold ${won ? '' : 'text-white/55'}`}>
+          {ids.map((id) => (byId.get(id)?.name ?? game.names[id] ?? '?').split(' ')[0]).join(' and ')}
+        </span>
+        <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.1em] ${won ? 'bg-felt text-white' : 'bg-surface-alt'}`}>{won ? 'W' : 'L'}</span>
+      </div>
+    );
+    const confirming = confirmDoubles === game.id;
+    return (
+      <div key={game.id} className="card-drop grid gap-2.5 rounded-2xl bg-card p-3.5" style={{ animationDelay: `${index * 50}ms` }}>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+          {pair(winners, true)}
+          <div className="grid justify-items-center gap-1 text-center">
+            <span className="font-display text-[38px] font-extrabold leading-none tracking-[-0.02em] tabular-nums">+{game.eloDelta}</span>
+            <span className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-white/55">each</span>
+          </div>
+          {pair(losers, false)}
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2.5 text-xs font-semibold text-white/55">
+          <span>
+            {new Date(game.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, {new Date(game.timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+          </span>
+          <span className="flex items-center gap-2">
+            {game.isUpset && <span className="text-sm">😱</span>}
+            <span className="rounded-full bg-surface-alt px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.1em] text-white">2v2</span>
+            {onDeleteDoubles && (
+              <button
+                type="button"
+                disabled={deletingDoubles}
+                onClick={() => (confirming ? void removeDoubles(game.id) : setConfirmDoubles(game.id))}
+                className="press -my-2 flex h-11 items-center font-extrabold uppercase tracking-[0.08em] text-white disabled:opacity-50"
+              >
+                {confirming ? (deletingDoubles ? 'Deleting' : 'Sure? Delete') : 'Delete'}
+              </button>
+            )}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
+  const feed = [
+    ...currentMatches.map((match) => ({ timestamp: match.timestamp, match, game: null as DoublesMatchRecord | null })),
+    ...currentDoubles.map((game) => ({ timestamp: game.timestamp, match: null as MatchRecord | null, game })),
+  ].sort((left, right) => right.timestamp - left.timestamp);
 
   const renderMatch = (match: MatchRecord, index: number) => {
     const winnerIsA = match.winnerId === match.playerAId;
@@ -246,7 +340,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
       {error && <p role="alert" className="rounded-xl bg-surface-alt p-3 text-sm font-semibold">{error}</p>}
 
       {view === 'matches' && <section className="grid gap-2">
-        {currentMatches.length === 0 ? (
+        {feed.length === 0 ? (
           <div className="grid justify-items-center gap-2.5 rounded-2xl bg-card px-4 py-7 text-center">
             <Ball n={7} size={64} className="mb-1" />
             <h3 className="text-lg">Clean slate</h3>
@@ -255,10 +349,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
         ) : (
           <>
             <div className="flex items-center justify-between px-1">
-              <h3 className="text-base">Last {Math.min(RECENT, currentMatches.length)} matches</h3>
+              <h3 className="text-base">Last {Math.min(RECENT, feed.length)} matches</h3>
               <span className="text-xs font-semibold text-white/55">Tap one for everything</span>
             </div>
-            {currentMatches.slice(0, RECENT).map((match, index) => renderMatch(match, index))}
+            {feed.slice(0, RECENT).map((entry, index) => (entry.game ? renderDoubles(entry.game, index) : renderMatch(entry.match!, index)))}
           </>
         )}
       </section>}

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   TabType, Player, MatchRecord, MatchModifier, BallPreference, Challenge, ChallengeStakes,
   Season, SeasonStanding, SeasonTitle, Pocket,
+  DoublesMatchRecord,
 } from './types';
 import { poolService } from './services/poolService';
 
@@ -82,6 +83,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('leaderboard');
   const [players, setPlayers] = useState<Player[]>([]);
   const [matches, setMatches] = useState<MatchRecord[]>([]);
+  const [doubles, setDoubles] = useState<DoublesMatchRecord[]>([]);
+  useEffect(() => poolService.subscribeToDoublesMatches(setDoubles, (error) => console.warn('Doubles not loaded:', error)), []);
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
   /** The match-of-the-day pairings, one document per day. */
@@ -208,12 +211,13 @@ export default function App() {
     () => matchesInSeason(matches, currentSeason),
     [matches, currentSeason]
   );
+  const seasonDoubles = useMemo(() => matchesInSeason(doubles, currentSeason), [doubles, currentSeason]);
 
   // The crown, the titles and every rivalry fall out of match history, so they
   // stay correct after an edit without anything extra being stored.
   const league = useMemo(
-    () => deriveLeagueInsights(players, seasonMatches, challenges, Date.now(), currentSeason.startingElo),
-    [players, seasonMatches, challenges, currentSeason]
+    () => deriveLeagueInsights(players, seasonMatches, challenges, Date.now(), currentSeason.startingElo, seasonDoubles),
+    [players, seasonMatches, challenges, currentSeason, seasonDoubles]
   );
 
   // Matches of the day: who played theirs, streaks, and the chips it paid.
@@ -1117,7 +1121,8 @@ export default function App() {
         matchesInSeason(matchesAfter, currentSeason),
         challenges,
         Date.now(),
-        currentSeason.startingElo
+        currentSeason.startingElo,
+        seasonDoubles
       );
       const recap = buildMatchRecap({
         match: result.match,
@@ -1308,6 +1313,29 @@ export default function App() {
 
   const handleDeleteMatch = async (matchId: string) => {
     applyMutation(await poolService.deleteMatch(matchId, currentSeason));
+  };
+
+  const handleDeleteDoubles = async (doublesId: string) => {
+    applyMutation(await poolService.deleteDoublesMatch(doublesId, currentSeason));
+  };
+
+  /** A doubles game: four ratings move, nothing else hangs off it. */
+  const handleRecordDoubles = async (teamA: [string, string], teamB: [string, string], winner: 'A' | 'B') => {
+    if (loggingRef.current) return null;
+    loggingRef.current = true;
+    setIsLoggingMatch(true);
+    try {
+      const result = await poolService.logDoublesMatch(teamA, teamB, winner, currentPlayer?.id);
+      setPlayers(result.players);
+      return result.match;
+    } catch (err) {
+      console.error('Failed to log doubles:', err);
+      alert(isDatabaseDown(err) ? 'The league database is out right now. Doubles cannot be saved offline, log it when it is back.' : 'Failed to log match. Please try again.');
+      return null;
+    } finally {
+      loggingRef.current = false;
+      setIsLoggingMatch(false);
+    }
   };
 
   const handleReactToMatch = async (matchId: string, emoji: string | null) => {
@@ -1837,6 +1865,8 @@ export default function App() {
                 currentPlayer={currentPlayer}
                 onEditWinner={handleEditMatch}
                 onDelete={handleDeleteMatch}
+                doubles={doubles}
+                onDeleteDoubles={handleDeleteDoubles}
                 onEndSeason={handleEndSeason}
                 onScheduleSeasonEnd={handleScheduleSeasonEnd}
                 now={clock}
@@ -1881,6 +1911,7 @@ export default function App() {
               setSelectedPlayerBId(playerBId || undefined);
             }}
             onRecordMatch={handleRecordMatch}
+            onRecordDoubles={activeChallengeId ? undefined : handleRecordDoubles}
             onClose={() => setIsLoggerOpen(false)}
           />
         )}
