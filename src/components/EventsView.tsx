@@ -4,7 +4,6 @@ import { WeekAwards } from '../utils/awards';
 import { MatchDetailProps, MatchDetailSheet } from './MatchDetailSheet';
 import { DoublesMatchRecord, MatchComment, MatchRecord, Player, Season } from '../types';
 import { describeTimeLeft, isFinalDay, matchesInSeason, softResetElo } from '../utils/league';
-import { withoutTemporarilyHiddenMatches } from '../utils/tempHideMatches';
 import { Ball, PlayerAvatar, Sheet } from './ui';
 import { shamed } from '../utils/shame';
 
@@ -113,7 +112,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   };
   const [isEnding, setIsEnding] = useState(false);
 
-  const currentMatches = withoutTemporarilyHiddenMatches(matchesInSeason(matches, season));
+  const currentMatches = matchesInSeason(matches, season);
   const detailMatch = detailId ? currentMatches.find((match) => match.id === detailId) ?? null : null;
   const pastSeasons = seasons.filter((entry) => entry.endedAt !== null);
 
