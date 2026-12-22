@@ -172,3 +172,14 @@
 
 /* Uneven fields re-pair every round, so the tree lines would lie: hide them. */
 .br.free .br-cell::before, .br.free .br-cell::after, .br.free .br-cell.in > :first-child::before { display: none; }
+
+/* Big field on the real LED: the first-round list gets most of the width and
+   bigger type, so full names read from across the room; the rounds still to
+   come stay narrow. */
+.br.big .br-pre { flex: 4.2 1 0; }
+.br.big .br-col:not(.br-pre):not(.champ) { flex: .72 1 0; }
+.br.big { --g: calc(var(--u) * 1.2); }
+.br.big .br-pre-row .sc { font-size: .75em; }
+.br.big .br-pre-list { gap: calc(var(--u) * .6); }
+.br.big .br-pre-row { font-size: calc(var(--u) * 1.5); padding: calc(var(--u) * .65) calc(var(--u) * .9); gap: calc(var(--u) * .5); }
+.br.big .br-head { font-size: calc(var(--u) * 1.2); white-space: normal; line-height: 1.1; }
