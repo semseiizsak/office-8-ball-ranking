@@ -282,7 +282,12 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
   // Connector lines only make sense when every round halves cleanly.
   const clean = field > 0 && (field & (field - 1)) === 0;
   const start = rounds >= 5 ? rounds - 3 : 1;
-  const early = start > 1 ? all.filter((m) => m.round < start && !m.bye) : [];
+  // Live first, then the ones up next, finished ones last, so the panning list
+  // never hides the match that is on.
+  const order = { live: 0, ready: 1, waiting: 2, done: 3 } as const;
+  const early = start > 1
+    ? all.filter((m) => m.round < start && !m.bye).sort((a, b) => order[a.status] - order[b.status] || a.round - b.round || a.slot - b.slot)
+    : [];
   const firstRound = Math.max(all.filter((m) => m.round === start).length, Math.ceil((perRound[start - 1] ?? 2) / 2));
   const size = firstRound >= 5 ? 's3' : firstRound >= 3 ? 's2' : 's1';
   if (!rounds) return <div className="w-card wl-loading">A sorsolás után itt lesz az ágrajz</div>;
@@ -297,11 +302,32 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
                 const a = playerById(data, m.a_id);
                 const b = playerById(data, m.b_id);
                 const cls = (pid: string | null) => (m.winner_id ? (m.winner_id === pid ? 'w' : 'l') : '');
+                const isLive = m.status === 'live';
+                const isNext = m.id === firstReady;
+                const split = isLive ? voteSplit(data, m) : null;
+                const face = (p: XPlayer | null, mood: Mood) =>
+                  (isLive || isNext) && p ? <PartyAvatar name={p.name} src={p.photo} className="br-pre-av" mood={isLive ? mood : undefined} /> : null;
                 return (
-                  <div key={m.id} className={`br-pre-row ${m.status}${m.id === firstReady ? ' next' : ''}`}>
-                    <span className={`nm ${cls(m.a_id)}`}>{a?.name ?? '?'}</span>
+                  <div key={m.id} className={`br-pre-row ${m.status}${isNext ? ' next' : ''}`}>
+                    {isLive && <span className="w-pill live br-tag">Élőben</span>}
+                    <span className={`side ${cls(m.a_id)}`}>
+                      {face(a, 'smile')}
+                      <span className="nm">{a?.name ?? '?'}</span>
+                    </span>
                     <span className="sc">{m.game === 'pool' || m.status === 'waiting' || m.status === 'ready' ? 'vs' : `${m.score_a}:${m.score_b}`}</span>
-                    <span className={`nm r ${cls(m.b_id)}`}>{b?.name ?? '?'}</span>
+                    <span className={`side r ${cls(m.b_id)}`}>
+                      <span className="nm">{b?.name ?? '?'}</span>
+                      {face(b, 'nervous')}
+                    </span>
+                    {split && split.total > 0 && (
+                      <span className="br-pre-vote">
+                        <b>{split.a}</b>
+                        <span className="br-vote-bar">
+                          <span className="a" style={{ width: `${split.pctA}%` }} />
+                        </span>
+                        <b>{split.b}</b>
+                      </span>
+                    )}
                   </div>
                 );
               })}
