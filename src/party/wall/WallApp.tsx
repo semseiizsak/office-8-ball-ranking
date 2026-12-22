@@ -296,9 +296,8 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
       {start > 1 && (
         <div className="br-col br-pre">
           <div className="br-head">{start === 2 ? '1. kör' : 'Selejtezők'}</div>
-          <Pan>
-            <div className="br-pre-list">
-              {early.map((m) => {
+          {(() => {
+            const row = (m) => {
                 const a = playerById(data, m.a_id);
                 const b = playerById(data, m.b_id);
                 const cls = (pid: string | null) => (m.winner_id ? (m.winner_id === pid ? 'w' : 'l') : '');
@@ -306,7 +305,7 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
                 const isNext = m.id === firstReady;
                 const split = isLive ? voteSplit(data, m) : null;
                 const face = (p: XPlayer | null, mood: Mood) =>
-                  (isLive || isNext) && p ? <PartyAvatar name={p.name} src={p.photo} className="br-pre-av" mood={isLive ? mood : undefined} /> : null;
+                  p ? <PartyAvatar name={p.name} src={p.photo} className="br-pre-av" mood={isLive ? mood : undefined} /> : null;
                 return (
                   <div key={m.id} className={`br-pre-row ${m.status}${isNext ? ' next' : ''}`}>
                     {isLive && <span className="w-pill live br-tag">Élőben</span>}
@@ -330,9 +329,18 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
                     )}
                   </div>
                 );
-              })}
-            </div>
-          </Pan>
+              };
+            const pinned = early.filter((m) => m.status === 'live');
+            const rest = early.filter((m) => m.status !== 'live');
+            return (
+              <>
+                {pinned.length > 0 && <div className="br-pre-list pinned">{pinned.map(row)}</div>}
+                <Pan>
+                  <div className="br-pre-list">{rest.map(row)}</div>
+                </Pan>
+              </>
+            );
+          })()}
         </div>
       )}
       {Array.from({ length: rounds - start + 1 }, (_, i) => i + start).map((r) => {

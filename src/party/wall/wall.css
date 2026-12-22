@@ -196,3 +196,8 @@
 .br-pre-row.live .br-pre-av { width: calc(var(--u) * 5.2) !important; height: calc(var(--u) * 5.2) !important; font-size: calc(var(--u) * 1.8) !important; box-shadow: 0 0 0 calc(var(--u) * .25) var(--green); }
 .br-pre-row.live .nm { font-weight: 900; }
 .br-pre-vote { grid-column: 1 / -1; display: flex; align-items: center; gap: calc(var(--u) * .7); margin-top: calc(var(--u) * .5); font-size: .8em; }
+
+/* The live first-round match stays pinned above the panning list. */
+.br-pre-list.pinned { flex: none; padding-bottom: 0; }
+.br-pre-av { width: calc(var(--u) * 2.1) !important; height: calc(var(--u) * 2.1) !important; }
+.br.big .br-pre-row { font-size: calc(var(--u) * 1.4); }

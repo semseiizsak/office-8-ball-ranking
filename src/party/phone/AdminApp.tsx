@@ -378,6 +378,12 @@ const MatchRow: React.FC<{ data: PartyData; match: XMatch; label: string; childr
   };
   return (
     <div className="li">
+      <span style={{ display: 'flex', flex: 'none' }}>
+        <Avatar player={a} size="sm" />
+        <span style={{ marginLeft: -8, boxShadow: '0 0 0 2px var(--card)', borderRadius: '50%', display: 'inline-flex' }}>
+          <Avatar player={b} size="sm" />
+        </span>
+      </span>
       <span className="tx">
         <b>
           {name(match.a_id, a?.name ?? '?')} vs {name(match.b_id, b?.name ?? '?')}
