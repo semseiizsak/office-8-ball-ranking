@@ -1,0 +1,64 @@
+/* Party phone pages. Layout only: every colour, radius, type size and motion
+   comes from the Universe DS tokens (../ds/tokens.css), components from
+   ../ds/components.css unchanged. */
+
+html,body{background:var(--bg);min-height:100%}
+.xp{max-width:520px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column}
+.xp-top{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 8px;position:sticky;top:0;background:var(--bg);z-index:3}
+.xp-top .logo{height:30px;width:auto}
+.xp-body{display:flex;flex-direction:column;gap:12px;padding:8px 16px calc(120px + env(safe-area-inset-bottom))}
+.xp-title{font:var(--text-page-title);letter-spacing:-.02em}
+.xp-sub{font-size:14px;color:var(--ink-2)}
+
+/* selfie picker */
+.xp-shot{align-self:center;display:flex;flex-direction:column;align-items:center;gap:8px}
+.xp-shot-btn{width:128px;height:128px;border-radius:50%;background:var(--bg);display:grid;place-items:center;overflow:hidden;position:relative;transition:transform var(--press) var(--ease)}
+.xp-shot-btn:active{transform:scale(.97)}
+.xp-shot-btn img{width:100%;height:100%;object-fit:cover}
+.xp-shot-btn [data-i]{width:40px;height:40px;font-size:40px}
+.xp-shot-btn .xp-shot-plus{position:absolute;right:6px;bottom:6px;width:36px;height:36px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;box-shadow:0 0 0 3px var(--card)}
+.xp-shot-btn .xp-shot-plus [data-i]{width:18px;height:18px;font-size:18px}
+.xp-shot.err .xp-shot-btn{box-shadow:inset 0 0 0 2px var(--red)}
+
+/* avatar with photo */
+.av img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.av.ph{background:var(--avatar-neutral)}
+
+/* match card */
+.xp-vs{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+.xp-side{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;min-width:0}
+.xp-side b{font-weight:500;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xp-side .av.xl{width:72px;height:72px}
+.xp-score{font-size:32px;font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+.xp-mid{font-size:13px;color:var(--mute);font-weight:500}
+.xp-picks{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.xp-picks .btn{min-width:0}
+.xp-picks .btn span.t{overflow:hidden;text-overflow:ellipsis}
+
+/* two-sided vote bar, series colours T2 */
+.xp-split{display:flex;height:8px;border-radius:var(--r-pill);overflow:hidden;background:var(--line)}
+.xp-split span{display:block;height:100%;transition:width 600ms var(--ease)}
+.xp-split .a{background:var(--s1)}
+.xp-split .b{background:var(--s2)}
+.xp-split-l{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+
+/* poll options */
+.xp-opts{display:flex;flex-direction:column;gap:8px}
+.xp-opt{position:relative;display:flex;align-items:center;gap:10px;min-height:48px;padding:0 16px;border-radius:var(--r-field);background:var(--bg);overflow:hidden;font-size:14px;font-weight:500;text-align:left;transition:box-shadow var(--dur) var(--ease)}
+.xp-opt .fill{position:absolute;inset:0 auto 0 0;background:var(--line);transition:width 600ms var(--ease)}
+.xp-opt>*:not(.fill){position:relative}
+.xp-opt .n{margin-left:auto;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.xp-opt[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--green)}
+
+/* reactions, fixed to the bottom */
+.xp-rx{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--tabbar-glass);-webkit-backdrop-filter:var(--tabbar-blur);backdrop-filter:var(--tabbar-blur);box-shadow:var(--tabbar-shadow)}
+.xp-rx-in{display:flex;gap:6px;max-width:520px;width:100%;justify-content:space-between}
+.xp-rx button{width:48px;height:48px;border-radius:50%;background:var(--card);display:grid;place-items:center;color:var(--ink);transition:background var(--dur) var(--ease),transform var(--press) var(--ease)}
+.xp-rx button:active{transform:scale(.9);background:var(--green);color:#fff}
+.xp-rx [data-i]{width:24px;height:24px;font-size:24px}
+
+.xp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.xp-center{text-align:center;align-items:center}
+.xp-bracket .li{padding:10px 4px}
+.xp-win{font-weight:500}
+.xp-lose{color:var(--mute)}

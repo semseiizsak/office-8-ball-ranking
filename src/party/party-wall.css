@@ -1,0 +1,118 @@
+/*
+ * The LED wall. Brand green screen, white text and the white logo on it,
+ * white design-system cards on top. Everything is sized in --u so the same
+ * layout works on any panel: 1u is 1% of the width of a 16:9 screen, and it
+ * shrinks to fit the height on wider or squarer panels.
+ *
+ * PARTY EXCEPTION (agreed 2026-12-01, LED wall only): the keyframes marked
+ * "show" may overshoot, bounce and run up to a few seconds; snow falls all the
+ * time. Colours remain design-system colours.
+ */
+
+.wall {
+  --u: min(1vw, 1.7778vh);
+  position: fixed; inset: 0; overflow: hidden;
+  background: var(--green); color: #fff;
+  font-size: calc(var(--u) * 1.6);
+  cursor: default;
+}
+.wall.idle { cursor: none; }
+@media (min-aspect-ratio: 12/5) { .wall { --u: min(.62vw, 1.7778vh); } }
+@media (max-aspect-ratio: 6/5) { .wall { --u: min(1.5vw, 1.25vh); } }
+
+.w-screen { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; gap: calc(var(--u) * 2.2); padding: calc(var(--u) * 2.8) calc(var(--u) * 3.4); }
+.w-screen.enter { animation: w-enter 900ms cubic-bezier(.34, 1.56, .64, 1) both; } /* show */
+@keyframes w-enter { from { opacity: 0; transform: translateY(6%) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* ---------- Top bar ---------- */
+.w-top { display: flex; align-items: center; gap: calc(var(--u) * 2.4); min-width: 0; }
+.w-top .logo { height: calc(var(--u) * 3.6); }
+.w-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(var(--u) * 1.4); font-size: calc(var(--u) * 4.6); font-weight: 900; letter-spacing: -.02em; line-height: 1; white-space: nowrap; }
+.w-title .emo { display: inline-block; animation: w-wobble 3.2s ease-in-out infinite; } /* show */
+@keyframes w-wobble { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg) scale(1.08); } }
+.w-when { text-align: right; font-size: calc(var(--u) * 1.7); font-weight: 500; line-height: 1.25; white-space: nowrap; }
+
+/* ---------- Body ---------- */
+.w-body { display: grid; grid-template-columns: minmax(0, 34fr) minmax(0, 66fr); gap: calc(var(--u) * 2.4); min-height: 0; }
+.w-side { display: grid; grid-template-rows: auto 1fr; gap: calc(var(--u) * 2.4); min-height: 0; }
+@media (min-aspect-ratio: 12/5) {
+  .w-body { grid-template-columns: minmax(0, 26fr) minmax(0, 22fr) minmax(0, 52fr); }
+  .w-side { display: contents; }
+}
+@media (max-aspect-ratio: 6/5) {
+  .w-body { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+  .w-side { display: contents; }
+  .w-qr { flex-direction: row; }
+  .w-qr .qr { width: calc(var(--u) * 26) !important; }
+}
+
+.w-card { background: #fff; color: var(--ink); border-radius: calc(var(--u) * 2.2); padding: calc(var(--u) * 2.4); min-width: 0; min-height: 0; }
+
+/* QR: dark on white with its quiet zone, the size a phone finds from across the room. */
+.w-qr { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 1.6); text-align: center; }
+.w-qr .qr { width: min(100%, 42vh); aspect-ratio: 1; image-rendering: pixelated; }
+.w-qr-t { font-size: calc(var(--u) * 2.6); font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
+.w-qr-s { font-size: calc(var(--u) * 1.5); color: var(--ink-2); line-height: 1.3; }
+
+.w-stat { display: flex; align-items: center; gap: calc(var(--u) * 3); }
+.w-count { display: flex; align-items: baseline; gap: calc(var(--u) * 1.2); }
+.w-count .n { font-size: calc(var(--u) * 9); font-weight: 900; letter-spacing: -.04em; line-height: .9; font-variant-numeric: tabular-nums; display: inline-block; }
+.w-count .n.bump { animation: w-bump 700ms cubic-bezier(.34, 1.56, .64, 1); } /* show */
+@keyframes w-bump { 0% { transform: scale(1); } 35% { transform: scale(1.35) rotate(-4deg); } 100% { transform: scale(1); } }
+.w-count .l { font-size: calc(var(--u) * 2.4); font-weight: 500; }
+.w-cd { margin-left: auto; text-align: right; }
+.w-cd .big { font-size: calc(var(--u) * 2.8); font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
+.w-cd .sm { font-size: calc(var(--u) * 1.5); color: var(--ink-2); }
+
+/* ---------- Entrants ---------- */
+.w-ents { display: flex; flex-direction: column; gap: calc(var(--u) * 1.4); }
+.w-ents-h { display: flex; align-items: baseline; justify-content: space-between; gap: calc(var(--u) * 1); }
+.w-ents-h .t { font-size: calc(var(--u) * 2); font-weight: 900; letter-spacing: -.02em; }
+.w-ents-h .s { font-size: calc(var(--u) * 1.4); color: var(--ink-2); }
+.w-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 17), 1fr)); align-content: start; gap: calc(var(--u) * 1); overflow: hidden; }
+.w-grid.dense { grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 13), 1fr)); gap: calc(var(--u) * .7); }
+.w-chip { display: flex; align-items: center; gap: calc(var(--u) * 1); background: var(--bg); border-radius: 999px; padding: calc(var(--u) * .5); padding-right: calc(var(--u) * 1.4); min-width: 0; }
+.w-chip .av { width: calc(var(--u) * 4.2); height: calc(var(--u) * 4.2); font-size: calc(var(--u) * 1.5); }
+.w-grid.dense .w-chip .av { width: calc(var(--u) * 3.2); height: calc(var(--u) * 3.2); font-size: calc(var(--u) * 1.2); }
+.w-chip .nm { font-size: calc(var(--u) * 1.7); font-weight: 500; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.w-chip .tm { display: block; font-size: calc(var(--u) * 1.2); color: var(--ink-2); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w-grid.dense .w-chip .nm { font-size: calc(var(--u) * 1.4); }
+.w-chip.fresh { background: var(--green); color: #fff; animation: w-pop 900ms cubic-bezier(.34, 1.8, .64, 1) both; } /* show */
+.w-chip.fresh .tm { color: #fff; }
+@keyframes w-pop { 0% { opacity: 0; transform: scale(.2) rotate(-14deg); } 60% { opacity: 1; transform: scale(1.18) rotate(4deg); } 100% { transform: none; } }
+.w-empty { flex: 1; display: grid; place-items: center; text-align: center; font-size: calc(var(--u) * 2.4); font-weight: 900; letter-spacing: -.02em; color: var(--ink-2); }
+
+/* ---------- Footer ---------- */
+.w-foot { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 2); font-size: calc(var(--u) * 1.4); font-weight: 500; }
+.w-dots { display: flex; gap: calc(var(--u) * .8); align-items: center; }
+.w-dot { height: calc(var(--u) * .9); width: calc(var(--u) * .9); border-radius: 999px; background: #fff; opacity: .45; transition: width 400ms var(--ease), opacity 400ms var(--ease); }
+.w-dot.on { width: calc(var(--u) * 3.6); opacity: 1; }
+.w-pill { display: inline-flex; align-items: center; gap: calc(var(--u) * .6); height: calc(var(--u) * 2.6); padding: 0 calc(var(--u) * 1.2); border-radius: 999px; background: #fff; color: var(--ink); font-size: calc(var(--u) * 1.3); font-weight: 500; }
+.w-pill.err { background: var(--red); color: #fff; }
+
+/* ---------- Toast: who just signed up ---------- */
+.w-toast { position: absolute; left: 50%; top: calc(var(--u) * 2.4); z-index: 20; display: flex; align-items: center; gap: calc(var(--u) * 1.6); background: #fff; color: var(--ink); border-radius: 999px; padding: calc(var(--u) * .9); padding-right: calc(var(--u) * 3); box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 4) rgba(0, 0, 0, .18); max-width: 90%; animation: w-toast 4200ms cubic-bezier(.34, 1.56, .64, 1) both; } /* show */
+.w-toast .av { width: calc(var(--u) * 6.4); height: calc(var(--u) * 6.4); font-size: calc(var(--u) * 2.2); }
+.w-toast .tx { font-size: calc(var(--u) * 3); font-weight: 900; letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w-toast.milestone { background: var(--ink); color: #fff; }
+@keyframes w-toast {
+  0% { opacity: 0; transform: translate(-50%, -160%) scale(.7); }
+  12% { opacity: 1; transform: translate(-50%, 0) scale(1.06); }
+  18% { transform: translate(-50%, 0) scale(1); }
+  88% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -160%) scale(.8); }
+}
+
+/* ---------- Snow and confetti ---------- */
+.w-snow { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.w-flake { position: absolute; top: -5%; border-radius: 50%; background: #fff; animation: w-fall linear infinite; } /* show */
+@keyframes w-fall { from { transform: translate3d(0, -5vh, 0); } to { transform: translate3d(var(--drift), 110vh, 0); } }
+.w-screen, .w-toast { z-index: 1; }
+.w-confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 30; }
+
+/* Key hints, shown briefly after a key press. */
+.w-keys { position: absolute; left: 50%; bottom: calc(var(--u) * 5); transform: translateX(-50%); z-index: 40; background: var(--ink); color: #fff; border-radius: 999px; padding: calc(var(--u) * .9) calc(var(--u) * 2); font-size: calc(var(--u) * 1.4); font-weight: 500; animation: ds-fade var(--dur) var(--ease) both; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .w-flake { display: none; }
+}

@@ -1,0 +1,122 @@
+/* Simon's Dashboard design system: tokenek és alap stílusok.
+   Egyetlen forrás. Három szint:
+   1. brand: nyers értékek az arculatból, téma csak ezt cseréli
+   2. szemantikus: mire való az érték
+   3. komponens: csak ahol egy komponensnek saját kell */
+
+/* ===== 1. Brand tokenek ===== */
+:root{
+  --brand-primary:#0EA650;          /* brand.green.500 */
+  --brand-primary-hover:#0A7A3C;    /* brand.green.600, csak hover */
+  --brand-ink:#111111;
+  --brand-white:#FFFFFF;
+  --brand-font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --brand-radius-pill:999px;
+  --brand-radius-card:24px;
+}
+/* Semleges franchise téma: csak a brand szintet írja felül */
+[data-theme=partner]{
+  --brand-primary:#111111;
+  --brand-primary-hover:#2B2B2B;
+  --brand-radius-pill:10px;
+  --brand-radius-card:14px;
+}
+
+/* ===== 2. Szemantikus tokenek ===== */
+:root,[data-theme]{
+  --color-action-primary:var(--brand-primary);
+  --color-action-primary-hover:var(--brand-primary-hover);
+  --radius-pill:var(--brand-radius-pill);
+  --radius-card:var(--brand-radius-card);
+  /* rövid aliasok, ezeket használják a komponensek */
+  --green:var(--color-action-primary);
+  --green-hover:var(--color-action-primary-hover);
+  --r-pill:var(--radius-pill);
+  --r-card:var(--radius-card);
+}
+:root{
+  /* szöveg */
+  --color-text:#111111;--color-text-2:#555450;--color-text-mute:#9A9890;
+  --ink:var(--color-text);--ink-2:var(--color-text-2);--mute:var(--color-text-mute);
+  /* felületek, vonalak */
+  --color-surface-page:#F5F5F5;--color-surface-card:#FFFFFF;--color-surface-tile:#F5F5F5;
+  --color-line:#EAEAEA;--color-line-data:#F0F0F0;
+  --bg:var(--color-surface-page);--card:var(--color-surface-card);--line:var(--color-line);--line-2:var(--color-line-data);
+  /* funkcionális státusz, csak termékben, mindig tömör */
+  --color-status-success:#0EA650;--color-status-warning:#F5A524;--color-status-error:#E5383B;--color-status-info:#2F6FEB;
+  --st-ok:var(--color-status-success);--st-wr:var(--color-status-warning);--st-er:var(--color-status-error);--st-in:var(--color-status-info);
+  --red:var(--color-status-error);
+  /* adatsorok és kategóriák (T2) */
+  --s1:#0EA650;--s2:#111111;--s3:#BDBDBD;--s4:#E0E0E0;
+  /* lekerekítés */
+  --r-tile:16px;--r-field:12px;--r-ib:50%;
+  /* térköz, 8 px rács */
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--space-12:48px;
+  /* mélység */
+  --sh:0 1px 2px rgba(0,0,0,.04);
+  --sh-float:0 0 0 1px #EAEAEA,0 12px 32px rgba(0,0,0,.08);
+  --sh-drag:0 6px 16px rgba(0,0,0,.08);
+  /* mozgás */
+  --ease:cubic-bezier(.45,0,.55,1);--dur:200ms;--press:120ms;
+  /* tipográfia */
+  --font:var(--brand-font);
+  --text-page-title:900 28px/1.1 var(--brand-font);
+  --text-body:400 15px/1.5 var(--brand-font);
+  --text-label:500 13px/1.4 var(--brand-font);
+}
+
+/* ===== 3. Komponens tokenek ===== */
+:root{
+  --button-height:44px;
+  --icon-button-size:40px;
+  --table-row-height:64px;
+  --schedule-shift-radius:12px;
+  --schedule-cell-pad:8px;
+  --kiosk-pin-key-size:96px;
+  /* staff tab bar (Liquid Glass, T22): az egyetlen áttetsző felület a rendszerben */
+  --tabbar-glass:rgba(255,255,255,.72);
+  --tabbar-glass-edge:rgba(255,255,255,.6);
+  --tabbar-indicator:rgba(17,17,17,.07);
+  --tabbar-blur:saturate(180%) blur(20px);
+  --tabbar-shadow:0 8px 24px rgba(0,0,0,.08);
+  /* staff feed reakciók (T25): a színek csak a reakció komponensben engedettek */
+  --react-like:var(--st-in);--react-clap:var(--brand-primary);--react-support:#9B5DE5;
+  --react-love:#E8613C;--react-idea:var(--st-wr);--react-fun:#1A94A8;
+  /* ikon a színes körön: fehér, borostyánon #111 */
+  --react-on:var(--brand-white);--react-on-idea:var(--brand-ink);
+  /* választott reakció felirata: a reakció színe, a sárgánál #111 (fehér alapon olvashatatlan) */
+  --react-like-t:var(--react-like);--react-clap-t:var(--react-clap);--react-support-t:var(--react-support);
+  --react-love-t:var(--react-love);--react-idea-t:var(--brand-ink);--react-fun-t:var(--react-fun);
+  /* profilkép monogram háttér */
+  --avatar-neutral:#E0E0E0;
+}
+body.compact{
+  --table-row-height:44px;
+  --schedule-cell-pad:4px;
+}
+
+/* ===== Alap stílusok ===== */
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:24px}
+body{font-family:var(--font);background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden;font-style:normal}
+img{display:block;max-width:100%}
+img[src*="assets/logo-"]{flex:none;width:auto;max-width:none;aspect-ratio:2592/1072;object-fit:contain}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
+a{color:inherit;text-decoration:none}
+ul{list-style:none;padding:0}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.sr{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.num,.kpi-n,td,.cal-g button{font-variant-numeric:tabular-nums}
+/* ikonok: Phosphor, a data-i nevet a ds.js fordítja */
+[data-i]{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;font-size:20px;flex:none;line-height:1;font-style:normal}
+.grow{flex:1;min-width:0}
+.row-f{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mute{color:var(--mute)}
+.ink2{color:var(--ink-2)}
+.w500{font-weight:500}
+.page-title{font:var(--text-page-title);letter-spacing:-.02em}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms !important;transition-duration:1ms !important;scroll-behavior:auto !important}
+}

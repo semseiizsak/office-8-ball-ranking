@@ -18,6 +18,8 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           kiosk: path.resolve(__dirname, 'kiosk.html'),
+          // The Christmas party: phones, organiser and LED wall.
+          party: path.resolve(__dirname, 'party.html'),
         },
       },
     },
