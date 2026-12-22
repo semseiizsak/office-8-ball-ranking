@@ -62,7 +62,7 @@ export interface XPollVote {
   device_id: string;
   option: number;
 }
-export type CueKind = 'draw' | 'versus' | 'callup' | 'goal' | 'upset' | 'knockout' | 'champion' | 'poll';
+export type CueKind = 'draw' | 'versus' | 'callup' | 'goal' | 'upset' | 'knockout' | 'champion' | 'poll' | 'tipsters';
 export interface XCue {
   id: number;
   game: Game;
@@ -113,7 +113,7 @@ export function deviceToken(): string {
 const ERRORS: Record<string, string> = {
   bad_name: 'Írd be a neved.',
   name_taken: 'Ez a név már foglalt ebben a bajnokságban. Írj mellé valamit.',
-  closed: 'Ebben a bajnokságban már megvolt a sorsolás. Tippelőként még beszállhatsz.',
+  closed: 'Ebben a bajnokságban már megvolt a sorsolás. Szurkolóként még beszállhatsz.',
   bad_photo: 'A kép nem sikerült. Próbáld újra.',
   vote_closed: 'Erre a meccsre már nem lehet tippelni.',
   own_match: 'A saját meccsedre nem tippelhetsz.',
@@ -128,6 +128,7 @@ const ERRORS: Record<string, string> = {
   not_live: 'Ez a meccs most nem fut.',
   next_started: 'A következő meccs már elindult, ezt nem lehet visszanyitni.',
   poll_open: 'Már fut egy szavazás.',
+  no_player: 'Ez a profil már nincs meg.',
 };
 
 export function errorText(error: unknown): string {
@@ -153,6 +154,12 @@ export const vote = (matchId: string, pickId: string) =>
 export const pollVote = (pollId: string, option: number) =>
   rpc<void>('xmas_poll_vote', { p_token: deviceToken(), p_poll: pollId, p_option: option });
 export const maybePoll = (game: Game) => rpc<string | null>('xmas_maybe_poll', { p_game: game });
+/** Links this phone to an existing profile, e.g. after switching phones. Returns that profile's device. */
+export const claimProfile = (playerId: string) => rpc<string>('xmas_claim', { p_token: deviceToken(), p_player: playerId });
+export async function showTipsters(pin: string): Promise<void> {
+  const result = await rpc<{ ok?: boolean; error?: string }>('xmas_show_tipsters', { p_pin: pin });
+  if (result?.error) throw new Error(result.error);
+}
 
 export type AdminAction = 'ping' | 'draw' | 'start' | 'callup' | 'score' | 'finish' | 'reopen' | 'poll' | 'kick' | 'reset';
 export async function admin(pin: string, action: AdminAction, args: Record<string, unknown> = {}): Promise<void> {

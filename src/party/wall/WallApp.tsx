@@ -1,34 +1,28 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  activePoll,
   countdownTo,
   finalMatch,
   Game,
   GAME_INFO,
   GAMES,
-  liveMatch,
-  maybePoll,
+  matchesOf,
   PARTY_STARTS_AT,
   PartyData,
   phoneUrl,
   playerById,
   playersOf,
-  pollSplit,
   REACTIONS,
   roundLabel,
   roundsOf,
-  upcomingMatches,
   useCues,
   useNow,
   usePartyData,
   useReactions,
   voteSplit,
-  votingOpen,
   XCue,
   XMatch,
   XPlayer,
-  XPoll,
 } from '../api';
 import { Confetti, ConfettiHandle, Snow } from '../effects';
 import { PartyAvatar } from '../PartyAvatar';
@@ -40,11 +34,13 @@ import './wall.css';
 
 /**
  * The LED wall: FIFA on the left, pool on the right, all night long.
- * Sign-up QR codes first, then the live match with the crowd's tips, the next
- * match and the fun polls. Show moments play full screen as the server writes
- * them (draw, kick-off, goal, upset, knockout, champion).
+ * Sign-up QR codes first, then each game's bracket with the live match lit up
+ * and the crowd's tips on it. Show moments play full screen as the server
+ * writes them (draw, kick-off, goal, upset, knockout, champion), and the tip
+ * kings only when the organiser sends them.
  *
- * Keys: Enter or double-click fullscreen, T plays a test moment.
+ * Keys: Enter or double-click fullscreen, T plays a test moment, K shows the
+ * tip kings locally (only on this screen).
  */
 
 const toShow = (p: XPlayer | null, fallback = '?'): ShowPlayer => ({
@@ -167,142 +163,140 @@ const Pan: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 /* ---------------------------------------------------------------- */
-/* Live half                                                         */
+/* Live and done half: the bracket                                   */
 /* ---------------------------------------------------------------- */
 
-const Side: React.FC<{ player: XPlayer | null; right?: boolean; winner?: boolean }> = ({ player, right, winner }) => (
-  <div className={`wl-side${right ? ' r' : ''}${winner ? ' win' : ''}`}>
-    <PartyAvatar name={player?.name ?? '?'} src={player?.photo ?? null} className="wl-side-av" />
-    <span className="wl-side-nm">{player?.name ?? '?'}</span>
+const BoxRow: React.FC<{ player: XPlayer | null; score: number | null; state: 'win' | 'lose' | ''; empty?: string }> = ({
+  player,
+  score,
+  state,
+  empty,
+}) => (
+  <div className={`br-row ${state}`}>
+    {player ? <PartyAvatar name={player.name} src={player.photo} className="br-av" /> : <span className="br-av br-av-empty" />}
+    <span className={`br-nm${player ? '' : ' mute'}`}>{player?.name ?? empty ?? '?'}</span>
+    {score !== null && <span className="br-sc num">{score}</span>}
   </div>
 );
 
-const MatchCard: React.FC<{ game: Game; match: XMatch; data: PartyData; now: number; next?: boolean }> = ({ game, match, data, now, next }) => {
+const BracketBox: React.FC<{ match: XMatch; data: PartyData; next: boolean }> = ({ match, data, next }) => {
   const a = playerById(data, match.a_id);
   const b = playerById(data, match.b_id);
-  const split = voteSplit(data, match);
-  const open = votingOpen(match, now);
   const live = match.status === 'live';
+  const started = !match.bye && (live || match.status === 'done');
+  const state = (id: string | null): 'win' | 'lose' | '' => (match.winner_id ? (match.winner_id === id ? 'win' : 'lose') : '');
+  const split = live ? voteSplit(data, match) : null;
   return (
-    <div className={`w-card wl-match${live ? ' live' : ''}`}>
-      <div className="wl-match-head">
-        <span className={`w-pill${live ? ' live' : ' soft'}`}>{live ? 'Élőben' : next ? 'Következik' : 'Várakozik'}</span>
-        <span className="wl-round">{roundLabel(match.round, roundsOf(data, game))}</span>
-      </div>
-      <div className="wl-match-row">
-        <Side player={a} />
-        <span key={`${match.score_a}:${match.score_b}`} className={`wl-score num${live ? ' pop' : ''}`}>
-          {live ? `${match.score_a} : ${match.score_b}` : 'vs'}
-        </span>
-        <Side player={b} right />
-      </div>
-      <div className="wl-bar" aria-label="Tippek aránya">
-        <span className="a" style={{ width: `${split.total ? split.pctA : 50}%` }}>
-          <b className="num">{split.total ? `${split.pctA}%` : ''}</b>
-          <span className="num">{split.a} tipp</span>
-        </span>
-        <span className="b">
-          <span className="num">{split.b} tipp</span>
-          <b className="num">{split.total ? `${100 - split.pctA}%` : ''}</b>
-        </span>
-      </div>
-      <div className="wl-tipline">{open ? 'Ki nyer? Tippelj a telefonodon 📱' : 'Tippelés lezárva 🔒'}</div>
-    </div>
-  );
-};
-
-const SmallMatch: React.FC<{ game: Game; match: XMatch; data: PartyData }> = ({ game, match, data }) => {
-  const a = playerById(data, match.a_id);
-  const b = playerById(data, match.b_id);
-  return (
-    <div className="w-card wl-small">
-      <span className="wl-small-t">Utána jön, {roundLabel(match.round, roundsOf(data, game)).toLowerCase()}</span>
-      <div className="wl-small-row">
-        <PartyAvatar name={a?.name ?? '?'} src={a?.photo ?? null} />
-        <span className="nm">{a?.name ?? '?'}</span>
-        <span className="vs">vs</span>
-        <span className="nm r">{b?.name ?? '?'}</span>
-        <PartyAvatar name={b?.name ?? '?'} src={b?.photo ?? null} />
-      </div>
-    </div>
-  );
-};
-
-const PollCard: React.FC<{ poll: XPoll; data: PartyData; now: number }> = ({ poll, data, now }) => {
-  const { counts, total } = pollSplit(data, poll);
-  const left = Math.max(0, Math.ceil((Date.parse(poll.closes_at) - now) / 1000));
-  const top = Math.max(...counts);
-  return (
-    <div key={poll.id} className="w-card wl-poll">
-      <div className="wl-poll-head">
-        <span className="w-pill amber">Szavazás 🗳️</span>
-        <span className="wl-poll-left num">még {left} mp</span>
-      </div>
-      <b className="wl-poll-q">{poll.question}</b>
-      <div className="wl-poll-opts">
-        {poll.options.map((option, i) => {
-          const pct = total ? Math.round((counts[i] / total) * 100) : 0;
-          return (
-            <div key={i} className={`wl-opt${total && counts[i] === top ? ' lead' : ''}`}>
-              <span className="wl-opt-fill" style={{ width: `${pct}%` }} />
-              <span className="wl-opt-t">{option}</span>
-              <span className="wl-opt-n num">{counts[i]}</span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
-
-const LiveHalf: React.FC<{ game: Game; data: PartyData; now: number }> = ({ game, data, now }) => {
-  const live = liveMatch(data, game);
-  const upcoming = upcomingMatches(data, game);
-  const main = live ?? upcoming[0] ?? null;
-  const after = live ? upcoming[0] : upcoming[1];
-  const poll = activePoll(data, game, now);
-  return (
-    <div className="wl-live">
-      {main ? (
-        <MatchCard game={game} match={main} data={data} now={now} next={!live} />
-      ) : (
-        <div className="w-card wl-match wl-wait">
-          <b>A következő párosra várunk ⏳</b>
+    <div className={`br-box${live ? ' live' : ''}${match.bye ? ' bye' : ''}${next && !live ? ' next' : ''}`}>
+      {live && <span className="w-pill live br-tag">Élőben</span>}
+      {next && !live && <span className="w-pill soft br-tag">Következik</span>}
+      <BoxRow player={a} score={started ? match.score_a : null} state={match.bye ? 'win' : state(match.a_id)} />
+      <BoxRow player={b} score={started ? match.score_b : null} state={match.bye ? '' : state(match.b_id)} empty={match.bye ? 'Továbbjut' : undefined} />
+      {split && (
+        <div className="br-vote" aria-label="Tippek aránya">
+          <span className="num">{split.a}</span>
+          <span className="br-vote-bar">
+            <span className="a" style={{ width: `${split.total ? split.pctA : 50}%` }} />
+          </span>
+          <span className="num">{split.b}</span>
         </div>
       )}
-      <div className={`wl-live-bottom${poll ? ' polling' : ''}`}>
-        {poll ? <PollCard poll={poll} data={data} now={now} /> : after ? <SmallMatch game={game} match={after} data={data} /> : <div />}
-        {!poll && (
-          <div className="w-card wl-mini-qr">
-            <Qr url={phoneUrl()} />
-            <span>Tippelj te is</span>
+    </div>
+  );
+};
+
+const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
+  const rounds = roundsOf(data, game);
+  const all = matchesOf(data, game);
+  const firstReady = all.find((m) => m.status === 'ready')?.id ?? null;
+  const final = finalMatch(data, game);
+  const champ = final?.status === 'done' ? playerById(data, final.winner_id) : null;
+  const firstRound = all.filter((m) => m.round === 1).length;
+  const size = firstRound >= 5 ? 's3' : firstRound >= 3 ? 's2' : 's1';
+  if (!rounds) return <div className="w-card wl-loading">A sorsolás után itt lesz az ágrajz</div>;
+  return (
+    <div className={`w-card br ${size}${champ ? ' has-champ' : ''}`} style={{ '--n': Math.max(1, firstRound) } as React.CSSProperties}>
+      {Array.from({ length: rounds }, (_, i) => i + 1).map((r) => {
+        const list = all.filter((m) => m.round === r);
+        return (
+          <div key={r} className="br-col">
+            <div className="br-head">{roundLabel(r, rounds)}</div>
+            <div className="br-body">
+              {list.map((m) => (
+                <div key={m.id} className={`br-cell${r > 1 ? ' in' : ''}${r < rounds || champ ? ' out' : ''}${r < rounds ? (m.slot % 2 === 0 ? ' top' : ' bot') : ''}`}>
+                  <BracketBox match={m} data={data} next={m.id === firstReady} />
+                </div>
+              ))}
+            </div>
           </div>
-        )}
+        );
+      })}
+      {champ && (
+        <div className="br-col champ">
+          <div className="br-head">Bajnok</div>
+          <div className="br-body">
+            <div className="br-cell in">
+              <div className="br-champ">
+                <span className="br-trophy" aria-hidden="true">🏆</span>
+                <PartyAvatar name={champ.name} src={champ.photo} className="br-champ-av" />
+                <b className="br-champ-nm">{champ.name}</b>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="wl-mini-qr br-qr">
+        <Qr url={phoneUrl()} />
+        <span>Tippelj te is</span>
       </div>
     </div>
   );
 };
 
+const LiveHalf: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => (
+  <div className="wl-live">
+    <Bracket game={game} data={data} />
+  </div>
+);
+
+/** Where a reaction may rise: any bracket column except the live match's, so it stays readable. */
+function reactionX(data: PartyData, game: Game): number {
+  const rounds = roundsOf(data, game);
+  const live = matchesOf(data, game).find((m) => m.status === 'live');
+  if (!rounds || !live) return 6 + Math.random() * 84;
+  const columns = rounds + (finalMatch(data, game)?.status === 'done' ? 1 : 0);
+  const free = Array.from({ length: columns }, (_, i) => i).filter((i) => i !== live.round - 1);
+  const k = free.length ? free[Math.floor(Math.random() * free.length)] : 0;
+  return Math.min(88, ((k + 0.15 + Math.random() * 0.6) / columns) * 100);
+}
+
 /* ---------------------------------------------------------------- */
-/* Done half                                                         */
+/* Tip kings, only when the organiser sends it                       */
 /* ---------------------------------------------------------------- */
 
-const DoneHalf: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
-  const final = finalMatch(data, game);
-  const champ = playerById(data, final?.winner_id);
-  const runner = final ? playerById(data, final.winner_id === final.a_id ? final.b_id : final.a_id) : null;
-  const score = final ? (final.winner_id === final.a_id ? `${final.score_a} : ${final.score_b}` : `${final.score_b} : ${final.score_a}`) : '';
+const TipsterBoard: React.FC<{ data: PartyData; burst: (x: number, y: number, n?: number) => void }> = ({ data, burst }) => {
+  const list = data.tipsters.filter((t) => t.right_calls + t.wrong_calls > 0).slice(0, 10);
+  useEffect(() => {
+    const t = window.setTimeout(() => list.length && burst(0.5, 0.3, 160), 900);
+    return () => window.clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!list.length) return <div className="sh-moment"><div className="tk-empty">Még nincs lezárt meccs</div></div>;
   return (
-    <div className="w-card wl-done">
-      <span className="wl-done-trophy" aria-hidden="true">🏆</span>
-      <PartyAvatar name={champ?.name ?? '?'} src={champ?.photo ?? null} className="wl-done-av" />
-      <b className="wl-done-name">{champ?.name ?? 'Bajnok'}</b>
-      <span className="wl-done-s">{game === 'fifa' ? 'A 2026-os FIFA bajnok' : 'A 2026-os biliárdbajnok'}</span>
-      {runner && (
-        <span className="wl-done-f">
-          A döntőben {runner.name} ellen, <span className="num">{score}</span>
-        </span>
-      )}
+    <div className="tk">
+      <div className="tk-title">Tippkirályok 🔮</div>
+      <ol className={`tk-list${list.length > 5 ? ' two' : ''}`}>
+        {list.map((t, i) => (
+          <li key={t.device_id} className={`tk-row${i === 0 ? ' first' : ''}`} style={{ animationDelay: `${300 + (list.length - 1 - i) * 220}ms` }}>
+            <span className="tk-rk num">{i + 1}</span>
+            <PartyAvatar name={t.name ?? '?'} src={t.photo} className="tk-av" />
+            <span className="tk-nm">{t.name ?? 'Valaki'}</span>
+            <span className="tk-sc">
+              <b className="num">{t.right_calls}</b>
+              <span className="num">talált, {t.wrong_calls} mellé</span>
+            </span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 };
@@ -354,6 +348,8 @@ function cueDuration(cue: XCue): number {
       return 6000;
     case 'champion':
       return 15000;
+    case 'tipsters':
+      return 15000;
     default:
       return 0;
   }
@@ -390,6 +386,8 @@ const CueScene: React.FC<{ cue: XCue; data: PartyData; burst: (x: number, y: num
       return <KnockedOut player={player('player')} />;
     case 'champion':
       return <Champion player={player('player')} game={cue.game} burst={burst} />;
+    case 'tipsters':
+      return <TipsterBoard data={data} burst={burst} />;
     default:
       return null;
   }
@@ -438,7 +436,8 @@ export const WallApp: React.FC = () => {
   /* Show moments: one at a time, in the order the server wrote them. */
   const [queue, setQueue] = useState<XCue[]>([]);
   useCues((cue) => {
-    if (cue.kind === 'poll') return;
+    // Fun polls are switched off; old cues of that kind are ignored.
+    if (cue.kind === 'poll' || cueDuration(cue) === 0) return;
     setQueue((q) => [...q, cue]);
   });
   const current = queue[0] ?? null;
@@ -459,17 +458,10 @@ export const WallApp: React.FC = () => {
     if (!emoji) return;
     const id = ++floaterId.current;
     const dur = 3600 + Math.random() * 1800;
-    setFloaters((list) => [...list.slice(-39), { id, game: r.game, emoji, name: r.name, x: 6 + Math.random() * 84, dur }]);
+    const x = reactionX(dataRef.current, r.game);
+    setFloaters((list) => [...list.slice(-39), { id, game: r.game, emoji, name: r.name, x, dur }]);
     window.setTimeout(() => setFloaters((list) => list.filter((f) => f.id !== id)), dur + 100);
   });
-
-  /* The server decides when a fun poll pops up; the wall just asks now and then. */
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      for (const game of GAMES) if (dataRef.current.games[game] === 'live') void maybePoll(game).catch(() => undefined);
-    }, 30_000);
-    return () => window.clearInterval(t);
-  }, []);
 
   /* Fullscreen, test moment, idle cursor, screen kept awake. */
   const [idle, setIdle] = useState(false);
@@ -497,6 +489,9 @@ export const WallApp: React.FC = () => {
           { id: -Date.now(), game, kind: 'versus', payload: { a: a?.id ?? null, b: b?.id ?? null }, created_at: new Date().toISOString() },
         ]);
         setHint('Próba: párosítás');
+      } else if (e.key === 'k' || e.key === 'K') {
+        setQueue((q) => [...q, { id: -Date.now(), game: 'fifa', kind: 'tipsters', payload: {}, created_at: new Date().toISOString() }]);
+        setHint('Próba: tippkirályok');
       } else if (e.key === 'c' || e.key === 'C') {
         burst(0.5, 0.4, 200);
       } else return;
@@ -530,7 +525,6 @@ export const WallApp: React.FC = () => {
     };
   }, []);
 
-  const tipsters = data.tipsters.filter((t) => t.right_calls + t.wrong_calls > 0).slice(0, 5);
   const clock = new Date(now).toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' });
 
   return (
@@ -557,10 +551,8 @@ export const WallApp: React.FC = () => {
                   <div className="w-card wl-loading">Betöltés…</div>
                 ) : status === 'signup' ? (
                   <SignupHalf game={game} data={data} now={now} fresh={fresh} />
-                ) : status === 'live' ? (
-                  <LiveHalf game={game} data={data} now={now} />
                 ) : (
-                  <DoneHalf game={game} data={data} />
+                  <LiveHalf game={game} data={data} />
                 )}
                 <Floaters items={floaters.filter((f) => f.game === game)} />
               </section>
@@ -568,21 +560,6 @@ export const WallApp: React.FC = () => {
           })}
         </div>
 
-        {tipsters.length > 0 && (
-          <footer className="wl-tips">
-            <span className="wl-tips-t">Tippkirályok 🔮</span>
-            {tipsters.map((t, i) => (
-              <span key={t.device_id} className={`wl-tip${i === 0 ? ' first' : ''}`}>
-                <span className="rk num">{i + 1}</span>
-                <PartyAvatar name={t.name ?? '?'} src={t.photo} />
-                <span className="nm">{t.name ?? '?'}</span>
-                <span className="sc num">
-                  {t.right_calls} jó, {t.wrong_calls} rossz
-                </span>
-              </span>
-            ))}
-          </footer>
-        )}
       </div>
 
       {current && (
@@ -591,8 +568,14 @@ export const WallApp: React.FC = () => {
             <header className="w-top">
               <img className="logo" src="/party/logo-white.png" alt="Simon's Burger" />
               <h1 className="w-title">
-                <span className="emo" aria-hidden="true">{GAME_INFO[current.game].emoji}</span>
-                {GAME_INFO[current.game].title}
+                {current.kind === 'tipsters' ? (
+                  'Karácsonyi bajnokságok'
+                ) : (
+                  <>
+                    <span className="emo" aria-hidden="true">{GAME_INFO[current.game].emoji}</span>
+                    {GAME_INFO[current.game].title}
+                  </>
+                )}
               </h1>
               <div className="wl-clock num">{clock}</div>
             </header>

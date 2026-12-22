@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  activePoll,
   countdownTo,
+  claimProfile,
   errorText,
   finalMatch,
   Game,
@@ -15,8 +15,6 @@ import {
   PartyData,
   playerById,
   playersOf,
-  pollSplit,
-  pollVote,
   REACTIONS,
   roundLabel,
   roundsOf,
@@ -30,7 +28,6 @@ import {
   whoami,
   XMatch,
   XPlayer,
-  XPoll,
 } from '../api';
 import { Avatar, Icon, Logo, matchPlayers, squarePhoto } from './ui';
 
@@ -93,7 +90,23 @@ export const PhoneApp: React.FC = () => {
   }
 
   if (!me || adding) {
-    return <JoinScreen data={data} mine={mine} initial={isGame(urlGame) ? urlGame : null} onCancel={me ? () => setAdding(false) : null} onDone={(g) => { if (g !== 'tip') setTab(g); setAdding(false); }} />;
+    return (
+      <JoinScreen
+        data={data}
+        device={device}
+        mine={mine}
+        initial={isGame(urlGame) ? urlGame : null}
+        onCancel={me ? () => setAdding(false) : null}
+        onDone={(g) => {
+          if (g !== 'tip') setTab(g);
+          setAdding(false);
+        }}
+        onClaimed={(id) => {
+          setDevice(id);
+          setAdding(false);
+        }}
+      />
+    );
   }
 
   return (
@@ -134,11 +147,117 @@ export const PhoneApp: React.FC = () => {
 
 const JoinScreen: React.FC<{
   data: PartyData;
+  device: string;
   mine: XPlayer[];
   initial: Game | null;
   onCancel: (() => void) | null;
   onDone: (game: Game | 'tip') => void;
-}> = ({ data, mine, initial, onCancel, onDone }) => {
+  onClaimed: (device: string) => void;
+}> = ({ data, device, mine, initial, onCancel, onDone, onClaimed }) => {
+  const [picking, setPicking] = useState(false);
+  if (picking) return <PickProfile data={data} device={device} onBack={() => setPicking(false)} onClaimed={onClaimed} />;
+  return <NewProfile data={data} mine={mine} initial={initial} onCancel={onCancel} onDone={onDone} onPick={mine.length ? null : () => setPicking(true)} />;
+};
+
+/** Someone already in (signed up on another phone, or the phone lost its data) picks themselves. */
+const PickProfile: React.FC<{ data: PartyData; device: string; onBack: () => void; onClaimed: (device: string) => void }> = ({
+  data,
+  device,
+  onBack,
+  onClaimed,
+}) => {
+  const [chosen, setChosen] = useState<XPlayer | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  // One row per person: their game entry if they have one, else the cheering one.
+  const people = useMemo(() => {
+    const byDevice = new Map<string, XPlayer>();
+    for (const p of data.players) {
+      if (p.device_id === device) continue;
+      const seen = byDevice.get(p.device_id);
+      if (!seen || (seen.game === 'tip' && p.game !== 'tip')) byDevice.set(p.device_id, p);
+    }
+    return [...byDevice.values()].sort((a, b) => a.name.localeCompare(b.name, 'hu'));
+  }, [data.players, device]);
+  const gamesOf = (p: XPlayer) =>
+    data.players
+      .filter((x) => x.device_id === p.device_id && x.game !== 'tip')
+      .map((x) => GAME_INFO[x.game as Game].short)
+      .join(' és ') || 'Szurkoló';
+
+  return (
+    <div className="xp">
+      <header className="xp-top">
+        <button className="ib wt" type="button" aria-label="Vissza" onClick={chosen ? () => setChosen(null) : onBack}>
+          <Icon n="caret-left" />
+        </button>
+      </header>
+      <div className="xp-body">
+        <h1 className="xp-title">{chosen ? 'Ez vagy te?' : 'Válaszd ki magad'}</h1>
+        {chosen ? (
+          <div className="card xp-center" style={{ alignItems: 'center' }}>
+            <Avatar player={chosen} size="xl" />
+            <b style={{ fontSize: 20, fontWeight: 900 }}>{chosen.name}</b>
+            <p className="lbl">{gamesOf(chosen)}</p>
+            {error && <p className="lbl" style={{ color: 'var(--red)' }}>{error}</p>}
+            <button
+              className={`btn p lg full${busy ? ' loading' : ''}`}
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError('');
+                try {
+                  onClaimed(await claimProfile(chosen.id));
+                } catch (e) {
+                  setError(errorText(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Igen, ez vagyok
+            </button>
+            <button className="btn g full" type="button" onClick={() => setChosen(null)}>
+              Mégse
+            </button>
+          </div>
+        ) : people.length === 0 ? (
+          <div className="card">
+            <div className="empty">
+              <b>Még nincs kit választani</b>
+              <p>Lépj vissza, és csinálj egy profilt.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="card" style={{ padding: 8, gap: 0 }}>
+            <div className="list">
+              {people.map((p) => (
+                <button key={p.id} type="button" className="li" onClick={() => setChosen(p)}>
+                  <Avatar player={p} size="sm" />
+                  <span className="tx">
+                    <b>{p.name}</b>
+                    <span>{gamesOf(p)}</span>
+                  </span>
+                  <Icon n="caret-right" className="mute" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const NewProfile: React.FC<{
+  data: PartyData;
+  mine: XPlayer[];
+  initial: Game | null;
+  onCancel: (() => void) | null;
+  onDone: (game: Game | 'tip') => void;
+  onPick: (() => void) | null;
+}> = ({ data, mine, initial, onCancel, onDone, onPick }) => {
   const known = mine.find((p) => p.photo) ?? mine[0] ?? null;
   const open = GAMES.filter((g) => data.games[g] === 'signup' && !mine.some((p) => p.game === g));
   const [name, setName] = useState(known?.name ?? '');
@@ -196,7 +315,7 @@ const JoinScreen: React.FC<{
           <h1 className="xp-title">Karácsonyi bajnokság</h1>
           <p className="xp-sub">
             {allClosed
-              ? 'A sorsolás megvolt, de tippelőként még beszállhatsz.'
+              ? 'A sorsolás megvolt, de szurkolóként még beszállhatsz és tippelhetsz.'
               : countdown
                 ? `FIFA és biliárd, egyenes kieséssel. Kezdés ${countdown} múlva.`
                 : 'FIFA és biliárd, egyenes kieséssel.'}
@@ -243,7 +362,7 @@ const JoinScreen: React.FC<{
                   );
                 })}
               </div>
-              <span className="lbl">{picked.length ? 'Mindkettőre is jelentkezhetsz.' : 'Ha egyiket sem választod, csak tippelsz.'}</span>
+              <span className="lbl">{picked.length ? 'Mindkettőre is jelentkezhetsz.' : 'Ha egyiket sem választod, szurkolóként tippelsz.'}</span>
             </div>
           )}
         </div>
@@ -256,8 +375,13 @@ const JoinScreen: React.FC<{
         )}
 
         <button className={`btn p lg full${busy ? ' loading' : ''}`} type="submit" disabled={busy}>
-          {busy ? 'Pillanat' : picked.length ? 'Jelentkezem' : 'Beszállok tippelőként'}
+          {busy ? 'Pillanat' : picked.length ? 'Jelentkezem' : 'Beszállok szurkolóként'}
         </button>
+        {onPick && (
+          <button className="btn s lg full" type="button" onClick={onPick}>
+            Már bent vagyok, kiválasztom magam
+          </button>
+        )}
       </form>
     </div>
   );
@@ -328,7 +452,6 @@ const GameView: React.FC<{ data: PartyData; game: Game; device: string; mine: XP
 
   const live = liveMatch(data, game);
   const upcoming = upcomingMatches(data, game);
-  const poll = activePoll(data, game, now);
   const final = finalMatch(data, game);
   const champion = status === 'done' && final ? playerById(data, final.winner_id) : null;
 
@@ -345,7 +468,6 @@ const GameView: React.FC<{ data: PartyData; game: Game; device: string; mine: XP
           <p className="xp-sub">{game === 'fifa' ? 'A 2026-os FIFA bajnok.' : 'A 2026-os biliárdbajnok.'}</p>
         </div>
       )}
-      {poll && <PollCard data={data} poll={poll} device={device} now={now} />}
       {live && <MatchCard data={data} match={live} device={device} mine={mine} now={now} title="Most megy" />}
       {upcoming.slice(0, 3).map((m, i) => (
         <MatchCard key={m.id} data={data} match={m} device={device} mine={mine} now={now} title={i === 0 && !live ? 'Következik' : 'Utána'} />
@@ -494,46 +616,6 @@ const MatchCard: React.FC<{ data: PartyData; match: XMatch; device: string; mine
           {myVote ? `A tipped: ${playerById(data, myVote.pick_id)?.name ?? ''}. A tippelés lezárult.` : 'A tippelés lezárult.'}
         </p>
       )}
-      {error && <p className="lbl" style={{ color: 'var(--red)' }}>{error}</p>}
-    </div>
-  );
-};
-
-const PollCard: React.FC<{ data: PartyData; poll: XPoll; device: string; now: number }> = ({ data, poll, device, now }) => {
-  const mineVote = data.pollVotes.find((v) => v.poll_id === poll.id && v.device_id === device) ?? null;
-  const { counts, total } = pollSplit(data, poll);
-  const left = Math.max(0, Math.ceil((Date.parse(poll.closes_at) - now) / 1000));
-  const [error, setError] = useState('');
-  return (
-    <div className="card" style={{ boxShadow: 'inset 0 0 0 2px var(--green)' }}>
-      <div className="row-f">
-        <span className="pill ok">
-          <Icon n="chart-bar" />
-          Gyors szavazás
-        </span>
-        <span className="grow" />
-        <span className="lbl num">{left} mp</span>
-      </div>
-      <b style={{ fontSize: 18, fontWeight: 500 }}>{poll.question}</b>
-      <div className="xp-opts">
-        {poll.options.map((opt, i) => {
-          const pct = total ? Math.round((counts[i] / total) * 100) : 0;
-          return (
-            <button
-              key={i}
-              type="button"
-              className="xp-opt"
-              aria-pressed={mineVote?.option === i}
-              onClick={() => pollVote(poll.id, i).then(() => setError('')).catch((e) => setError(errorText(e)))}
-            >
-              {mineVote && <span className="fill" style={{ width: `${pct}%` }} />}
-              <span>{opt}</span>
-              {mineVote && <span className="n">{pct}%</span>}
-            </button>
-          );
-        })}
-      </div>
-      <p className="lbl">Csak a móka kedvéért, a rangsorba nem számít.</p>
       {error && <p className="lbl" style={{ color: 'var(--red)' }}>{error}</p>}
     </div>
   );

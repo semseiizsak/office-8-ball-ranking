@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  activePoll,
   admin,
   AdminAction,
   errorText,
@@ -11,11 +10,10 @@ import {
   PartyData,
   playerById,
   playersOf,
-  pollSplit,
   roundLabel,
   roundsOf,
+  showTipsters,
   usePartyData,
-  useNow,
   voteSplit,
   XMatch,
 } from '../api';
@@ -112,7 +110,6 @@ const PinScreen: React.FC<{ onOk: (pin: string) => void }> = ({ onOk }) => {
 
 const Console: React.FC<{ pin: string; onLogout: () => void }> = ({ pin, onLogout }) => {
   const data = usePartyData();
-  const now = useNow(1000);
   const [game, setGame] = useState<Game>('fifa');
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'er'; text: string } | null>(null);
@@ -149,7 +146,6 @@ const Console: React.FC<{ pin: string; onLogout: () => void }> = ({ pin, onLogou
   const live = matches.find((m) => m.status === 'live') ?? null;
   const ready = matches.filter((m) => m.status === 'ready');
   const done = matches.filter((m) => m.status === 'done').reverse();
-  const poll = activePoll(data, game, now);
   const tipsterCount = new Set(data.players.map((p) => p.device_id)).size;
 
   return (
@@ -215,12 +211,26 @@ const Console: React.FC<{ pin: string; onLogout: () => void }> = ({ pin, onLogou
             </>
           )}
           {status !== 'signup' && (
-            <button className={`btn s full${busy === 'poll' ? ' loading' : ''}`} type="button" disabled={!!poll || !!busy} onClick={() => void run('poll', 'poll', { game }, 'Szavazás indult.')}>
-              <Icon n="chart-bar" />
-              {poll ? `Szavazás fut, ${Math.max(0, Math.ceil((Date.parse(poll.closes_at) - now) / 1000))} mp` : 'Gyors szavazás most'}
+            <button
+              className={`btn s full${busy === 'tipsters' ? ' loading' : ''}`}
+              type="button"
+              disabled={!!busy}
+              onClick={async () => {
+                setBusy('tipsters');
+                try {
+                  await showTipsters(pin);
+                  setToast({ kind: 'ok', text: 'Tippkirályok a falon.' });
+                } catch (e) {
+                  setToast({ kind: 'er', text: errorText(e) });
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              <Icon n="crown-simple" />
+              Tippkirályok a falra
             </button>
           )}
-          {poll && <PollMini data={data} pollId={poll.id} />}
         </div>
 
         {status === 'signup' && (
@@ -418,22 +428,6 @@ const LiveControl: React.FC<{
           ) : null,
         )}
       </div>
-    </div>
-  );
-};
-
-const PollMini: React.FC<{ data: PartyData; pollId: string }> = ({ data, pollId }) => {
-  const poll = data.polls.find((p) => p.id === pollId);
-  if (!poll) return null;
-  const { counts, total } = pollSplit(data, poll);
-  return (
-    <div className="tile">
-      <b className="w500">{poll.question}</b>
-      {poll.options.map((o, i) => (
-        <p key={i} className="lbl">
-          {o}: {counts[i]} ({total ? Math.round((counts[i] / total) * 100) : 0}%)
-        </p>
-      ))}
     </div>
   );
 };
