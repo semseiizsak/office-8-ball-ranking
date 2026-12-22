@@ -133,6 +133,7 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
  * An entrant on the sign-up wall: blinks, and now and then smiles, winks or
  * laughs. A newcomer laughs first.
  */
+let activeGestures = 0;
 const GESTURES: Mood[] = ['smile', 'wink', 'laugh', 'smirk', 'kiss', 'love', 'cool', 'skeptic', 'yawn', 'nervous', 'smile'];
 
 const EntrantFace: React.FC<{ name: string; src: string | null; fresh: boolean }> = ({ name, src, fresh }) => {
@@ -140,15 +141,29 @@ const EntrantFace: React.FC<{ name: string; src: string | null; fresh: boolean }
   useEffect(() => {
     if (!src) return;
     let timer = 0;
+    let mine = false;
     const next = (gesture: boolean) => {
       timer = window.setTimeout(() => {
-        if (gesture) setMood(GESTURES[Math.floor(Math.random() * GESTURES.length)]);
-        else setMood('idle');
+        if (gesture) {
+          // Only two faces pull a face at the same time; the rest just blink.
+          if (activeGestures < 2) {
+            activeGestures++;
+            mine = true;
+            setMood(GESTURES[Math.floor(Math.random() * GESTURES.length)]);
+          }
+        } else {
+          if (mine) activeGestures--;
+          mine = false;
+          setMood('idle');
+        }
         next(!gesture);
       }, gesture ? 4000 + Math.random() * 7000 : 2600);
     };
     next(!fresh);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (mine) activeGestures--;
+    };
   }, [src, fresh]);
   return <PartyAvatar name={name} src={src} mood={src ? mood : undefined} />;
 };

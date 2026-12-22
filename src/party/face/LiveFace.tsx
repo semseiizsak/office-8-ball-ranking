@@ -163,7 +163,8 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
   useEffect(() => {
     if (!rig || !canvas.current || size < 4) return;
     const cv = canvas.current;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // Small faces do not need retina pixels; keeps the wall light.
+    const dpr = Math.min(size < 160 ? 1 : 1.5, window.devicePixelRatio || 1);
     cv.width = Math.round(size * dpr);
     cv.height = Math.round(size * dpr);
     const ctx = cv.getContext('2d')!;
@@ -179,6 +180,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
     const start = performance.now();
     let frame = 0;
     let last = '';
+    let lastDraw = 0;
 
     const render = (now: number) => {
       const t = (now - start) / 1000;
@@ -194,13 +196,15 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
       });
 
       // Idle faces cost nothing: draw again only when something moved.
-      const busy = [cur.laugh, cur.cry, cur.shock, cur.kiss, cur.angry, cur.yawn, cur.love, cur.nervous, cur.cool].some((v) => v > 0.01);
-      const key = busy ? String(now) : (Object.values(cur) as number[]).map((v) => v.toFixed(3)).join();
-      if (key === last) {
+      const busy = [cur.laugh, cur.cry, cur.shock, cur.kiss, cur.angry, cur.yawn, cur.love, cur.nervous].some((v) => v > 0.01);
+      const key = busy ? String(now) : (Object.values(cur) as number[]).map((v) => v.toFixed(2)).join();
+      // At most 20 redraws a second per face, and none while nothing moves.
+      if (key === last || now - lastDraw < 50) {
         frame = requestAnimationFrame(render);
         return;
       }
       last = key;
+      lastDraw = now;
       const dst: Pt[] = base.map((p) => [p[0], p[1]]);
       const move = (i: number, dx: number, dy: number) => {
         const k = at.get(i);
