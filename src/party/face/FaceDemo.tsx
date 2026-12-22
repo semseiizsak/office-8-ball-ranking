@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Icon, Logo } from '../phone/ui';
-import { FaceAvatar } from './FaceAvatar';
+import { LiveFace } from './LiveFace';
 import { FaceCam } from './FaceCam';
-import { Mood, MOODS, sampleFace } from './face';
+import { Mood, MOODS } from './face';
+import { squarePhoto } from '../phone/ui';
 
 /**
  * Try-out page for the face gestures: `/party.html?view=faces`.
@@ -35,10 +36,10 @@ export const FaceDemo: React.FC = () => {
       </header>
       <div className="xp-body" style={{ paddingBottom: 48 }}>
         <h1 className="xp-title">Arcok a falon</h1>
-        <p className="xp-sub">A szemed és a szád mindig ugyanoda kerül a képen, így a fal tud mosolyogtatni, sírni vagy kacsintani vele.</p>
+        <p className="xp-sub">A böngésző megkeresi a szemed és a szád, és a valódi arcodat mozgatja: mosolyog, nevet, sír, meglepődik, kacsint.</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16, alignItems: 'start' }}>
           <div className="card">
-            <b style={{ fontWeight: 500 }}>{photo ? 'A képed' : 'Szelfi a vezetővel'}</b>
+            <b style={{ fontWeight: 500 }}>{photo ? 'A képed' : 'Szelfi'}</b>
             {photo ? (
               <>
                 <div className="fc">
@@ -52,15 +53,25 @@ export const FaceDemo: React.FC = () => {
             ) : (
               <FaceCam onShot={setPhoto} />
             )}
-            <button className="btn g full" type="button" onClick={() => setPhoto(sampleFace())}>
-              Mintaarc kamera nélkül
-            </button>
+            <label className="btn g full">
+              <Icon n="image" />
+              Kép feltöltése
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void squarePhoto(f, 512).then(setPhoto);
+                }}
+              />
+            </label>
           </div>
 
           <div className="card" style={{ background: 'var(--green)', color: '#fff', alignItems: 'center' }}>
             {photo ? (
               <>
-                <FaceAvatar src={photo} mood={mood} size="min(280px, 70vw)" />
+                <LiveFace src={photo} mood={mood} size={280} />
                 <b style={{ fontSize: 28, fontWeight: 900 }}>{MOODS.find((m) => m.mood === mood)?.label}</b>
                 <div className="chips" style={{ justifyContent: 'center' }}>
                   {MOODS.map((m) => (
@@ -86,7 +97,7 @@ export const FaceDemo: React.FC = () => {
             ) : (
               <div className="empty" style={{ color: '#fff' }}>
                 <b>Előbb egy kép kell</b>
-                <p style={{ color: '#fff' }}>Csinálj egy szelfit, vagy próbáld a mintaarccal.</p>
+                <p style={{ color: '#fff' }}>Csinálj egy szelfit, vagy tölts fel egy képet.</p>
               </div>
             )}
           </div>
@@ -98,7 +109,7 @@ export const FaceDemo: React.FC = () => {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, justifyContent: 'center' }}>
               {MOODS.map((m) => (
                 <div key={m.mood} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, color: '#fff' }}>
-                  <FaceAvatar src={photo} mood={m.mood} size="120px" />
+                  <LiveFace src={photo} mood={m.mood} size={130} />
                   <span className="w500">{m.label}</span>
                 </div>
               ))}

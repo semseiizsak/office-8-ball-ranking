@@ -1,0 +1,307 @@
+import React, { useEffect, useRef, useState } from 'react';
+import Delaunator from 'delaunator';
+import { detectFace, L, Pt } from './landmarks';
+import type { Mood } from './face';
+
+/**
+ * A photo that pulls real faces. MediaPipe finds the landmarks, the photo is
+ * cut into triangles between them, and moving the landmarks warps the face:
+ * the eyelids really close, the mouth corners really lift. Drawn on a canvas,
+ * so it is smooth and needs no guide when the photo is taken.
+ */
+
+type Rig = {
+  img: HTMLImageElement;
+  src: Pt[]; // mesh points in photo pixels
+  at: Map<number, number>; // landmark index → mesh point
+  tris: Uint32Array;
+  lm: Pt[]; // all landmarks
+  d: number; // eye to eye, the unit for every movement
+};
+
+const ALL = [
+  ...L.upperL, ...L.lowerL, ...L.upperR, ...L.lowerR, ...L.eyeCornersL, ...L.eyeCornersR, ...L.browL, ...L.browR,
+  L.cornerL, L.cornerR, L.innerCornerL, L.innerCornerR, ...L.upperLipOut, ...L.lowerLipOut, ...L.upperLipIn, ...L.lowerLipIn,
+  ...L.cheekL, ...L.cheekR, ...L.chin, ...L.nose, ...L.oval,
+];
+
+function buildRig(img: HTMLImageElement, lm: Pt[]): Rig {
+  const ids = [...new Set(ALL)];
+  const src: Pt[] = ids.map((i) => lm[i]);
+  const at = new Map(ids.map((i, k) => [i, k]));
+  // Fixed rings outside the face, so the warp fades out instead of tearing.
+  const oval = L.oval.map((i) => lm[i]);
+  const cx = oval.reduce((s, p) => s + p[0], 0) / oval.length;
+  const cy = oval.reduce((s, p) => s + p[1], 0) / oval.length;
+  for (const k of [1.18, 1.45]) for (const p of oval) src.push([cx + (p[0] - cx) * k, cy + (p[1] - cy) * k]);
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  for (const [x, y] of [[0, 0], [w / 2, 0], [w, 0], [w, h / 2], [w, h], [w / 2, h], [0, h], [0, h / 2]] as Pt[]) src.push([x, y]);
+  const tris = Delaunator.from(src).triangles;
+  const d = Math.hypot(lm[33][0] - lm[263][0], lm[33][1] - lm[263][1]);
+  return { img, src, at, tris, lm, d };
+}
+
+type State = { smile: number; laugh: number; cry: number; shock: number; wink: number; blink: number };
+const ZERO: State = { smile: 0, laugh: 0, cry: 0, shock: 0, wink: 0, blink: 0 };
+
+function targetFor(mood: Mood, t: number, seed: number): State {
+  const s = { ...ZERO };
+  // A natural blink every few seconds, unless the eyes are busy.
+  const blinking = (t + seed) % 3.8 < 0.16;
+  if (mood === 'smile') s.smile = 1;
+  if (mood === 'laugh') s.laugh = 1;
+  if (mood === 'cry') s.cry = 1;
+  if (mood === 'shock') s.shock = 1;
+  if (mood === 'wink') {
+    s.smile = 0.55;
+    s.wink = (t % 2.6) < 1.5 ? 1 : 0;
+  }
+  if (blinking && mood !== 'laugh' && mood !== 'wink' && mood !== 'shock') s.blink = 1;
+  return s;
+}
+
+function drawTri(ctx: CanvasRenderingContext2D, img: HTMLImageElement, s0: Pt, s1: Pt, s2: Pt, d0: Pt, d1: Pt, d2: Pt) {
+  // Grow the clip a hair so neighbouring triangles leave no seam.
+  const mx = (d0[0] + d1[0] + d2[0]) / 3;
+  const my = (d0[1] + d1[1] + d2[1]) / 3;
+  const grow = (p: Pt): Pt => {
+    const dx = p[0] - mx;
+    const dy = p[1] - my;
+    const len = Math.hypot(dx, dy) || 1;
+    return [p[0] + (dx / len) * 0.8, p[1] + (dy / len) * 0.8];
+  };
+  const [g0, g1, g2] = [grow(d0), grow(d1), grow(d2)];
+  const sx1 = s1[0] - s0[0], sy1 = s1[1] - s0[1], sx2 = s2[0] - s0[0], sy2 = s2[1] - s0[1];
+  const dx1 = d1[0] - d0[0], dy1 = d1[1] - d0[1], dx2 = d2[0] - d0[0], dy2 = d2[1] - d0[1];
+  const det = sx1 * sy2 - sx2 * sy1;
+  if (Math.abs(det) < 1e-6) return;
+  const a = (dx1 * sy2 - dx2 * sy1) / det;
+  const c = (dx2 * sx1 - dx1 * sx2) / det;
+  const b = (dy1 * sy2 - dy2 * sy1) / det;
+  const d = (dy2 * sx1 - dy1 * sx2) / det;
+  const e = d0[0] - a * s0[0] - c * s0[1];
+  const f = d0[1] - b * s0[0] - d * s0[1];
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(g0[0], g0[1]);
+  ctx.lineTo(g1[0], g1[1]);
+  ctx.lineTo(g2[0], g2[1]);
+  ctx.closePath();
+  ctx.clip();
+  ctx.transform(a, b, c, d, e, f);
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+}
+
+export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; className?: string }> = ({ src, mood, size = 200, className }) => {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [rig, setRig] = useState<Rig | null>(null);
+  const [failed, setFailed] = useState(false);
+  const moodRef = useRef(mood);
+  moodRef.current = mood;
+
+  useEffect(() => {
+    let alive = true;
+    setRig(null);
+    setFailed(false);
+    const img = new Image();
+    img.onload = () =>
+      detectFace(src, img)
+        .then((lm) => {
+          if (!alive) return;
+          if (lm) setRig(buildRig(img, lm));
+          else setFailed(true);
+        })
+        .catch(() => alive && setFailed(true));
+    img.onerror = () => alive && setFailed(true);
+    img.src = src;
+    return () => {
+      alive = false;
+    };
+  }, [src]);
+
+  useEffect(() => {
+    if (!rig || !canvas.current) return;
+    const cv = canvas.current;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(size * dpr);
+    cv.height = Math.round(size * dpr);
+    const ctx = cv.getContext('2d')!;
+    const { img, src: base, at, tris, lm, d } = rig;
+    // Fit the photo like object-fit: cover, around the face centre.
+    const scale = Math.max(cv.width / img.naturalWidth, cv.height / img.naturalHeight);
+    const ox = (cv.width - img.naturalWidth * scale) / 2;
+    const oy = (cv.height - img.naturalHeight * scale) / 2;
+    const seed = Math.random() * 4;
+    const cur: State = { ...ZERO };
+    const start = performance.now();
+    let frame = 0;
+
+    const render = (now: number) => {
+      const t = (now - start) / 1000;
+      const goal = targetFor(moodRef.current, t, seed);
+      (Object.keys(cur) as (keyof State)[]).forEach((k) => {
+        const speed = k === 'blink' || k === 'wink' ? 0.45 : 0.14;
+        cur[k] += (goal[k] - cur[k]) * speed;
+      });
+
+      const dst: Pt[] = base.map((p) => [p[0], p[1]]);
+      const move = (i: number, dx: number, dy: number) => {
+        const k = at.get(i);
+        if (k === undefined) return;
+        dst[k][0] += dx;
+        dst[k][1] += dy;
+      };
+      const P = (i: number) => lm[i];
+      const midX = (P(L.cornerL)[0] + P(L.cornerR)[0]) / 2;
+      const halfW = Math.abs(P(L.cornerR)[0] - P(L.cornerL)[0]) / 2 || 1;
+      const side = (i: number) => Math.sign(P(i)[0] - midX); // -1 left of the mouth, +1 right
+      const edge = (i: number) => Math.min(1, Math.abs(P(i)[0] - midX) / halfW); // 0 centre, 1 corner
+
+      const S = cur.smile + cur.laugh * 0.9;
+      const C = cur.cry;
+      const K = cur.shock;
+      const jaw = K * 0.7 + cur.laugh * (0.42 + 0.28 * Math.sin(t * 15));
+
+      // mouth corners
+      for (const [i, sgn] of [[L.cornerL, -1], [L.innerCornerL, -1], [L.cornerR, 1], [L.innerCornerR, 1]] as [number, number][]) {
+        const real = Math.sign(P(i)[0] - midX) || sgn;
+        move(i, real * d * (0.1 * S - 0.02 * C - 0.06 * K), d * (-0.14 * S + 0.1 * C + 0.06 * jaw));
+      }
+      for (const i of [...L.upperLipOut, ...L.upperLipIn]) {
+        const w = edge(i);
+        move(i, side(i) * d * 0.05 * S * w, d * (-0.07 * S * w * w + 0.02 * C * w));
+      }
+      for (const i of [...L.lowerLipOut, ...L.lowerLipIn]) {
+        const w = edge(i);
+        move(i, side(i) * d * 0.05 * S * w, d * (-0.08 * S * w * w + 0.08 * C * w - 0.04 * C * (1 - w) + 0.34 * jaw * (1 - 0.5 * w)));
+      }
+      for (const i of L.chin) {
+        const near = 1 - Math.min(1, Math.abs(P(i)[0] - midX) / (halfW * 2.2));
+        move(i, 0, d * (0.3 * jaw * near + 0.012 * C * Math.sin(t * 26)));
+      }
+      for (const i of [...L.cheekL, ...L.cheekR]) move(i, side(i) * d * 0.025 * S, -d * 0.08 * S);
+
+      // brows
+      L.browL.forEach((i, n) => move(i, n >= 3 ? d * 0.02 * C : 0, d * (-0.15 * K + (n >= 3 ? -0.1 * C : 0.03 * C) + 0.02 * cur.laugh)));
+      L.browR.forEach((i, n) => move(i, n >= 3 ? -d * 0.02 * C : 0, d * (-0.15 * K + (n >= 3 ? -0.1 * C : 0.03 * C) + 0.02 * cur.laugh)));
+
+      // eyelids: the upper lid slides down onto the lower one
+      const closeL = Math.min(1, Math.max(cur.blink, cur.laugh * 0.85, 0.35 * C + 0.25 * S));
+      const closeR = Math.min(1, Math.max(cur.blink, cur.laugh * 0.85, cur.wink, 0.35 * C + 0.25 * S));
+      const lids = (upper: number[], lower: number[], close: number) =>
+        upper.forEach((u, n) => {
+          const lo = lower[n];
+          const gapX = P(lo)[0] - P(u)[0];
+          const gapY = P(lo)[1] - P(u)[1];
+          move(u, gapX * close * 0.9, gapY * close * 0.9 - d * 0.03 * K);
+          move(lo, -gapX * close * 0.1, -gapY * close * 0.1 + d * 0.015 * K);
+        });
+      lids(L.upperL, L.lowerL, closeL);
+      lids(L.upperR, L.lowerR, closeR);
+
+      // draw
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      const tilt = cur.laugh * Math.sin(t * 15) * 0.04 - cur.wink * 0.06;
+      const lift = -K * Math.max(0, Math.sin(t * 2.6)) * 0.04 * cv.height;
+      ctx.translate(cv.width / 2, cv.height * 0.85 + lift);
+      ctx.rotate(tilt);
+      ctx.translate(-cv.width / 2, -cv.height * 0.85);
+      ctx.translate(ox, oy);
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0);
+      for (let k = 0; k < tris.length; k += 3) {
+        const a = tris[k], b = tris[k + 1], c = tris[k + 2];
+        const moved =
+          Math.abs(dst[a][0] - base[a][0]) + Math.abs(dst[a][1] - base[a][1]) +
+          Math.abs(dst[b][0] - base[b][0]) + Math.abs(dst[b][1] - base[b][1]) +
+          Math.abs(dst[c][0] - base[c][0]) + Math.abs(dst[c][1] - base[c][1]);
+        if (moved < 0.2) continue;
+        drawTri(ctx, img, base[a], base[b], base[c], dst[a], dst[b], dst[c]);
+      }
+
+      // the inside of an open mouth, with a hint of teeth when laughing
+      const ring = [L.innerCornerL, ...L.upperLipIn, L.innerCornerR, ...[...L.lowerLipIn].reverse()];
+      const gap = dst[at.get(14)!][1] - dst[at.get(13)!][1] - (base[at.get(14)!][1] - base[at.get(13)!][1]);
+      if (gap > d * 0.015) {
+        ctx.save();
+        ctx.beginPath();
+        ring.forEach((i, n) => {
+          const p = dst[at.get(i)!];
+          if (n) ctx.lineTo(p[0], p[1]);
+          else ctx.moveTo(p[0], p[1]);
+        });
+        ctx.closePath();
+        ctx.globalAlpha = Math.min(0.92, gap / (d * 0.08));
+        const top = dst[at.get(13)!];
+        const shade = ctx.createLinearGradient(top[0], top[1], top[0], top[1] + d * 0.35);
+        shade.addColorStop(0, '#1A0709');
+        shade.addColorStop(1, '#5A1E22');
+        ctx.fillStyle = shade;
+        ctx.fill();
+        ctx.clip();
+        if (cur.laugh > 0.2) {
+          ctx.globalAlpha = 0.85 * Math.min(1, gap / (d * 0.08));
+          ctx.fillStyle = '#E8E1D6';
+          ctx.beginPath();
+          L.upperLipIn.forEach((i, n) => {
+            const p = dst[at.get(i)!];
+            if (n) ctx.lineTo(p[0], p[1]);
+            else ctx.moveTo(p[0], p[1]);
+          });
+          for (const i of [...L.upperLipIn].reverse()) {
+            const p = dst[at.get(i)!];
+            ctx.lineTo(p[0], p[1] + d * 0.045);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // cheeks and tears
+      if (S > 0.05) {
+        for (const i of [L.cheekL[0], L.cheekR[0]]) {
+          const p = dst[at.get(i)!];
+          const g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], d * 0.28);
+          g.addColorStop(0, `rgba(229,56,59,${0.1 * S})`);
+          g.addColorStop(1, 'rgba(229,56,59,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(p[0] - d * 0.3, p[1] - d * 0.3, d * 0.6, d * 0.6);
+        }
+      }
+      if (C > 0.3) {
+        for (const [i, off] of [[145, 0], [374, 0.5], [145, 0.33], [374, 0.83]] as [number, number][]) {
+          const p = dst[at.get(i)!];
+          const phase = (t * 0.8 + off) % 1;
+          const y = p[1] + d * 0.05 + phase * d * 0.75;
+          ctx.globalAlpha = C * (phase < 0.12 ? phase / 0.12 : 1 - (phase - 0.12) / 0.88);
+          ctx.fillStyle = '#2F6FEB';
+          ctx.beginPath();
+          ctx.ellipse(p[0], y, d * 0.03, d * 0.045, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+      frame = requestAnimationFrame(render);
+    };
+    frame = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(frame);
+  }, [rig, size]);
+
+  if (failed) {
+    return (
+      <div className={`lf${className ? ` ${className}` : ''}`} style={{ width: size, height: size }}>
+        <img src={src} alt="" />
+        <span className="lf-note">Nem találtunk arcot</span>
+      </div>
+    );
+  }
+  return (
+    <div className={`lf${className ? ` ${className}` : ''}`} style={{ width: size, height: size }}>
+      {rig ? <canvas ref={canvas} style={{ width: size, height: size }} /> : <img src={src} alt="" className="lf-wait" />}
+    </div>
+  );
+};

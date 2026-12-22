@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { FACE } from './face';
 import './face.css';
 
-const SIZE = 320;
+const SIZE = 512;
 
 /**
  * Front camera with a face guide: an oval, two eye marks and a mouth line.
@@ -72,18 +72,15 @@ export const FaceCam: React.FC<{ onShot: (dataUrl: string) => void; onFallback?:
               <ellipse cx={o.x * 100} cy={o.y * 100} rx={o.rx * 100} ry={o.ry * 100} fill="#000" />
             </mask>
           </defs>
-          <rect className="shade" width="100" height="100" mask="url(#fc-hole)" />
+          <rect className="shade" width="100" height="100" mask="url(#fc-hole)" opacity=".5" />
           <ellipse className="ring" cx={o.x * 100} cy={o.y * 100} rx={o.rx * 100} ry={o.ry * 100} />
-          <circle className="mark" cx={FACE.eyeL.x * 100} cy={FACE.eyeL.y * 100} r="4.5" />
-          <circle className="mark" cx={FACE.eyeR.x * 100} cy={FACE.eyeR.y * 100} r="4.5" />
-          <line className="mark-l" x1={FACE.mouth.x * 100 - 9} x2={FACE.mouth.x * 100 + 9} y1={FACE.mouth.y * 100} y2={FACE.mouth.y * 100} />
           {count !== null && count > 0 && (
             <text x="50" y="56" textAnchor="middle" fontSize="22" fontWeight="900" fill="#fff">
               {count}
             </text>
           )}
         </svg>
-        <span className="hint">{error || 'Szemed a két körbe, szád a vonalra. Egyenesen a kamerába.'}</span>
+        <span className="hint">{error || 'Nézz a kamerába, az arcod legyen jól látható.'}</span>
       </div>
       <button className="btn p lg full" type="button" disabled={!ready || count !== null} onClick={() => setCount(3)}>
         {count !== null ? 'Mosolyogj' : 'Fotó'}
