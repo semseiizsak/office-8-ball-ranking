@@ -107,8 +107,6 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
             <span className="l">jelentkező</span>
           </div>
           <div className="wl-cta">
-            <b>Olvasd be és jelentkezz</b>
-            <span>Egy név és egy szelfi, ennyi kell.</span>
             <span className="wl-when">{countdown ? `Kezdés ${countdown} múlva` : 'Hamarosan sorsolás 🎲'}</span>
           </div>
         </div>
