@@ -8,6 +8,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
  *   /party.html?view=admin   organiser phone, behind a PIN
  *   /party.html?view=wall    LED wall, split FIFA and pool
  *   /party.html?view=demo    demo reel of the wall moments, fake players
+ *   /party.html?view=faces   try-out of the face gestures, saves nothing
  * Each view loads only its own code and styles.
  */
 const params = new URLSearchParams(window.location.search);
@@ -19,7 +20,9 @@ const load =
     ? import('./wall/WallApp.tsx').then((m) => m.WallApp)
     : view === 'admin'
       ? import('./phone/AdminApp.tsx').then((m) => m.AdminApp)
-      : view === 'demo'
+      : view === 'faces'
+        ? import('./face/FaceDemo.tsx').then((m) => m.FaceDemo)
+        : view === 'demo'
         ? import('./show/ShowReel.tsx').then((m) => m.ShowReel)
         : import('./phone/PhoneApp.tsx').then((m) => m.PhoneApp);
 
