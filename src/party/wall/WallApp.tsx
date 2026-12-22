@@ -83,7 +83,6 @@ const Qr: React.FC<{ url: string; className?: string }> = ({ url, className = ''
 
 const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Set<string> }> = ({ game, data, now, fresh }) => {
   const players = playersOf(data, game);
-  const countdown = countdownTo(PARTY_STARTS_AT, now);
   const [bump, setBump] = useState(0);
   const last = useRef(players.length);
   useEffect(() => {
@@ -102,9 +101,7 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
             <span key={bump} className={`n num${bump ? ' bump' : ''}`}>{players.length}</span>
             <span className="l">jelentkező</span>
           </div>
-          <div className="wl-cta">
-            <span className="wl-when">{countdown ? `Kezdés ${countdown} múlva` : 'Hamarosan sorsolás 🎲'}</span>
-          </div>
+          <Countdown />
         </div>
       </div>
       <div className="w-card wl-ents">
@@ -125,6 +122,28 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
       </div>
     </div>
   );
+};
+
+/** The sign-up deadline, counting down to the millisecond. */
+const SIGNUP_CLOSES_AT = Date.parse('2026-12-22T17:15:00+01:00');
+const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+
+const Countdown: React.FC = () => {
+  const el = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      const ms = Math.max(0, SIGNUP_CLOSES_AT - Date.now());
+      const h = Math.floor(ms / 3_600_000);
+      const m = Math.floor((ms % 3_600_000) / 60_000);
+      const sec = Math.floor((ms % 60_000) / 1000);
+      if (el.current) el.current.textContent = `${pad(h)}:${pad(m)}:${pad(sec)}.${pad(ms % 1000, 3)}`;
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return <span ref={el} className="wl-clockdown num" aria-label="Hátralévő idő a jelentkezésből" />;
 };
 
 /**
