@@ -12,7 +12,9 @@ import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
  * Each view loads only its own code and styles.
  */
 const params = new URLSearchParams(window.location.search);
-const view = params.get('demo') === '1' ? 'demo' : params.get('view');
+// Short links (rewritten to party.html on Vercel): /fal, /szervezo, /arcok, /buli.
+const SHORT: Record<string, string> = { '/fal': 'wall', '/szervezo': 'admin', '/arcok': 'faces' };
+const view = params.get('demo') === '1' ? 'demo' : (SHORT[window.location.pathname.replace(/\/$/, '')] ?? params.get('view'));
 const root = createRoot(document.getElementById('root')!);
 
 const load =

@@ -1,11 +1,25 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, Plugin} from 'vite';
+
+/** The party's short links, as vercel.json rewrites them in production. */
+const partyLinks = (): Plugin => ({
+  name: 'party-links',
+  configureServer(server) {
+    server.middlewares.use((req, _res, next) => {
+      const [pathname, query] = (req.url ?? '').split('?');
+      if (['/buli', '/fal', '/szervezo', '/arcok'].includes(pathname.replace(/\/$/, ''))) {
+        req.url = `/party.html${query ? `?${query}` : ''}`;
+      }
+      next();
+    });
+  },
+});
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), partyLinks()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

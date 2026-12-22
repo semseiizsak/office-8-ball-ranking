@@ -153,7 +153,7 @@ const Console: React.FC<{ pin: string; onLogout: () => void }> = ({ pin, onLogou
       <header className="xp-top">
         <Logo />
         <span className="grow" />
-        <a className="btn s sm" href="/party.html?view=wall" target="_blank" rel="noreferrer">
+        <a className="btn s sm" href="/fal" target="_blank" rel="noreferrer">
           <Icon n="monitor" />
           Fal
         </a>

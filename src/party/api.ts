@@ -427,7 +427,7 @@ export function countdownTo(target: number, now: number): string | null {
 }
 
 export const phoneUrl = (game?: Game, origin = window.location.origin) =>
-  `${origin}/party.html${game ? `?game=${game}` : ''}`;
+  `${origin}/buli${game ? `?game=${game}` : ''}`;
 
 export function useNow(every = 1000) {
   const [now, setNow] = useState(Date.now());
