@@ -226,12 +226,12 @@ export const CallUp: React.FC<{ a: ShowPlayer; b: ShowPlayer; game: PartyGame }>
       <p className="sh-callup-k">Következő meccs</p>
       <div className="sh-callup-row">
         <span className="sh-callup-p">
-          <PartyAvatar name={a.name} src={a.avatarUrl} className="sh-callup-av" mood="smile" />
+          <PartyAvatar name={a.name} src={a.avatarUrl} className="sh-callup-av" mood="nervous" />
           {a.name}
         </span>
         <span className="sh-vs">vs</span>
         <span className="sh-callup-p">
-          <PartyAvatar name={b.name} src={b.avatarUrl} className="sh-callup-av" mood="smile" />
+          <PartyAvatar name={b.name} src={b.avatarUrl} className="sh-callup-av" mood="nervous" />
           {b.name}
         </span>
       </div>

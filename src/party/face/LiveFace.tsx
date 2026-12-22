@@ -45,9 +45,9 @@ function buildRig(img: HTMLImageElement, lm: Pt[]): Rig {
 
 type State = {
   smile: number; laugh: number; cry: number; shock: number; wink: number; blink: number;
-  smirk: number; kiss: number; angry: number; yawn: number; skeptic: number; love: number; cool: number;
+  smirk: number; kiss: number; angry: number; yawn: number; skeptic: number; love: number; cool: number; nervous: number;
 };
-const ZERO: State = { smile: 0, laugh: 0, cry: 0, shock: 0, wink: 0, blink: 0, smirk: 0, kiss: 0, angry: 0, yawn: 0, skeptic: 0, love: 0, cool: 0 };
+const ZERO: State = { smile: 0, laugh: 0, cry: 0, shock: 0, wink: 0, blink: 0, smirk: 0, kiss: 0, angry: 0, yawn: 0, skeptic: 0, love: 0, cool: 0, nervous: 0 };
 
 /** What a mood wants; blinking is added separately, on its own clock. */
 function targetFor(mood: Mood, t: number): State {
@@ -67,6 +67,7 @@ function targetFor(mood: Mood, t: number): State {
   if (mood === 'skeptic') s.skeptic = 1;
   if (mood === 'love') s.love = 1;
   if (mood === 'cool') s.cool = 1;
+  if (mood === 'nervous') s.nervous = 1;
   return s;
 }
 
@@ -193,7 +194,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
       });
 
       // Idle faces cost nothing: draw again only when something moved.
-      const busy = [cur.laugh, cur.cry, cur.shock, cur.kiss, cur.angry, cur.yawn, cur.love].some((v) => v > 0.01);
+      const busy = [cur.laugh, cur.cry, cur.shock, cur.kiss, cur.angry, cur.yawn, cur.love, cur.nervous, cur.cool].some((v) => v > 0.01);
       const key = busy ? String(now) : (Object.values(cur) as number[]).map((v) => v.toFixed(3)).join();
       if (key === last) {
         frame = requestAnimationFrame(render);
@@ -221,6 +222,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
       const A = cur.angry;
       const Y = cur.yawn;
       const Sk = cur.skeptic;
+      const N = cur.nervous;
       const jaw = K * 0.7 + cur.laugh * (0.42 + 0.28 * Math.sin(t * 15)) + Y * (0.55 + 0.08 * Math.sin(t * 1.6));
       const mouthY = (P(13)[1] + P(14)[1]) / 2;
 
@@ -229,8 +231,8 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
         const real = Math.sign(P(i)[0] - midX) || sgn;
         move(
           i,
-          real * d * (0.1 * S - 0.02 * C - 0.06 * K - 0.09 * Ki - 0.02 * A - 0.05 * Y + (real > 0 ? 0.06 * Sm : 0)),
-          d * (-0.14 * S + 0.1 * C + 0.06 * jaw + 0.05 * A + (real > 0 ? -0.13 * Sm : 0.01 * Sm)),
+          real * d * (0.1 * S - 0.02 * C - 0.06 * K - 0.09 * Ki - 0.02 * A - 0.05 * Y + 0.1 * N + (real > 0 ? 0.06 * Sm : 0)),
+          d * (-0.14 * S + 0.1 * C + 0.06 * jaw + 0.05 * A + 0.02 * N + (real > 0 ? -0.13 * Sm : 0.01 * Sm)),
         );
       }
       // smirk: only the right side of the mouth lifts
@@ -239,6 +241,8 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
         if (Sm > 0.01 && side(i) > 0) move(i, d * 0.04 * Sm * w, -d * 0.1 * Sm * w * w);
         // kiss: the lips gather towards the middle
         if (Ki > 0.01) move(i, (midX - P(i)[0]) * 0.32 * Ki, (mouthY - P(i)[1]) * 0.15 * Ki);
+        // nervous: the lips stretch flat and wide
+        if (N > 0.01) move(i, side(i) * d * 0.07 * N * w, (mouthY - P(i)[1]) * 0.35 * N);
       }
       for (const i of [...L.upperLipOut, ...L.upperLipIn]) {
         const w = edge(i);
@@ -258,7 +262,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
       }
 
       // brows
-      const brow = (n: number) => d * (-0.15 * K - 0.05 * Y + (n >= 3 ? -0.1 * C + 0.1 * A : 0.03 * C - 0.02 * A) + 0.02 * cur.laugh);
+      const brow = (n: number) => d * (-0.15 * K - 0.05 * Y + (n >= 3 ? -0.1 * C + 0.1 * A - 0.08 * N : 0.03 * C - 0.02 * A + 0.02 * N) + 0.02 * cur.laugh);
       L.browL.forEach((i, n) => move(i, n >= 3 ? d * (0.02 * C + 0.03 * A) : 0, brow(n) + d * 0.05 * Sk));
       L.browR.forEach((i, n) => move(i, n >= 3 ? -d * (0.02 * C + 0.03 * A) : 0, brow(n) - d * 0.14 * Sk));
 
@@ -271,7 +275,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
           const lo = lower[n];
           const gapX = P(lo)[0] - P(u)[0];
           const gapY = P(lo)[1] - P(u)[1];
-          move(u, gapX * close * 0.9, gapY * close * 0.9 - d * 0.03 * K);
+          move(u, gapX * close * 0.9, gapY * close * 0.9 - d * (0.03 * K + 0.02 * N));
           move(lo, -gapX * close * 0.1, -gapY * close * 0.1 + d * 0.015 * K);
         });
       lids(L.upperL, L.lowerL, closeL);
@@ -280,7 +284,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
       // draw
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cv.width, cv.height);
-      const tilt = cur.laugh * Math.sin(t * 15) * 0.04 - cur.wink * 0.06 + A * Math.sin(t * 32) * 0.02 + Sk * 0.06 - Y * 0.04;
+      const tilt = cur.laugh * Math.sin(t * 15) * 0.04 - cur.wink * 0.06 + A * Math.sin(t * 32) * 0.02 + Sk * 0.06 - Y * 0.04 + N * Math.sin(t * 40) * 0.008;
       const lift = -K * Math.max(0, Math.sin(t * 2.6)) * 0.04 * cv.height;
       ctx.translate(cv.width / 2, cv.height * 0.85 + lift);
       ctx.rotate(tilt);
@@ -397,31 +401,54 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
         }
         ctx.globalAlpha = 1;
       }
-      if (cur.cool > 0.05) {
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, cur.cool * 1.3);
+      if (cur.cool > 0.02) {
+        // "Thug life" pixel glasses that drop in from above
+        const rows = [
+          'XXXXXXXXXXXXXXXXXXXXXXXXXX',
+          '.XWWXXXXXXXX..XWWXXXXXXXX.',
+          '.XXWWXXXXXXX..XXWWXXXXXXX.',
+          '..XXXXXXXXX....XXXXXXXXX..',
+          '...XXXXXXX......XXXXXXX...',
+        ];
+        const outerL = dst[at.get(33)!];
+        const outerR = dst[at.get(263)!];
+        const span = Math.hypot(outerR[0] - outerL[0], outerR[1] - outerL[1]) * 1.4;
+        const cell = span / rows[0].length;
         const mid: Pt = [(eL[0] + eR[0]) / 2, (eL[1] + eR[1]) / 2];
-        const half = Math.hypot(eR[0] - eL[0], eR[1] - eL[1]) / 2;
-        ctx.translate(mid[0], mid[1] - eyeW * 0.05);
+        const drop = (1 - Math.min(1, cur.cool)) * d * 2.2;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, cur.cool * 2);
+        ctx.translate(mid[0], mid[1] - cell * 1.2 - drop);
         ctx.rotate(angle);
-        ctx.fillStyle = '#111111';
-        const lw = eyeW * 1.55;
-        const lh = eyeW * 1.0;
-        for (const x of [-half, half]) {
-          ctx.beginPath();
-          ctx.roundRect(x - lw / 2, -lh / 2, lw, lh, [lh * 0.2, lh * 0.2, lh * 0.5, lh * 0.5]);
-          ctx.fill();
-        }
-        ctx.fillRect(-half + lw / 2 - 2, -lh * 0.38, half * 2 - lw + 4, lh * 0.14);
-        ctx.strokeStyle = 'rgba(255,255,255,.35)';
-        ctx.lineWidth = Math.max(1, eyeW * 0.08);
-        for (const x of [-half, half]) {
-          ctx.beginPath();
-          ctx.moveTo(x - lw * 0.28, -lh * 0.18);
-          ctx.lineTo(x - lw * 0.08, -lh * 0.3);
-          ctx.stroke();
-        }
+        rows.forEach((row, y) =>
+          [...row].forEach((ch, x) => {
+            if (ch === '.') return;
+            ctx.fillStyle = ch === 'W' ? '#FFFFFF' : '#111111';
+            ctx.fillRect(-span / 2 + x * cell, y * cell, cell + 0.6, cell + 0.6);
+          }),
+        );
         ctx.restore();
+      }
+      if (N > 0.05) {
+        // a big sweat drop sliding down the forehead, by the brow
+        const brow = dst[at.get(L.browR[1])!];
+        const ph = (t * 0.5) % 1;
+        const x = brow[0];
+        const y = brow[1] - d * 0.32 + ph * d * 0.5;
+        const r = d * 0.13;
+        ctx.globalAlpha = N * (ph < 0.12 ? ph / 0.12 : 1 - Math.max(0, ph - 0.7) / 0.3);
+        ctx.fillStyle = '#2F6FEB';
+        ctx.beginPath();
+        ctx.moveTo(x, y - r * 1.9);
+        ctx.bezierCurveTo(x + r * 0.35, y - r * 1.1, x + r, y - r * 0.4, x + r, y + r * 0.1);
+        ctx.arc(x, y + r * 0.1, r, 0, Math.PI);
+        ctx.bezierCurveTo(x - r, y - r * 0.4, x - r * 0.35, y - r * 1.1, x, y - r * 1.9);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.75)';
+        ctx.beginPath();
+        ctx.ellipse(x - r * 0.4, y - r * 0.1, r * 0.18, r * 0.32, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
       }
       frame = requestAnimationFrame(render);
     };

@@ -129,7 +129,7 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
  * An entrant on the sign-up wall: blinks, and now and then smiles, winks or
  * laughs. A newcomer laughs first.
  */
-const GESTURES: Mood[] = ['smile', 'wink', 'laugh', 'smirk', 'kiss', 'love', 'cool', 'skeptic', 'yawn', 'smile'];
+const GESTURES: Mood[] = ['smile', 'wink', 'laugh', 'smirk', 'kiss', 'love', 'cool', 'skeptic', 'yawn', 'nervous', 'smile'];
 
 const EntrantFace: React.FC<{ name: string; src: string | null; fresh: boolean }> = ({ name, src, fresh }) => {
   const [mood, setMood] = useState<Mood>(fresh ? 'laugh' : 'idle');
