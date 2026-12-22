@@ -243,8 +243,8 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
         ctx.fill();
         ctx.clip();
         if (cur.laugh > 0.2) {
-          ctx.globalAlpha = 0.85 * Math.min(1, gap / (d * 0.08));
-          ctx.fillStyle = '#E8E1D6';
+          ctx.globalAlpha = 0.35 * Math.min(1, gap / (d * 0.08));
+          ctx.fillStyle = '#D9D0C3';
           ctx.beginPath();
           L.upperLipIn.forEach((i, n) => {
             const p = dst[at.get(i)!];
@@ -253,7 +253,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
           });
           for (const i of [...L.upperLipIn].reverse()) {
             const p = dst[at.get(i)!];
-            ctx.lineTo(p[0], p[1] + d * 0.045);
+            ctx.lineTo(p[0], p[1] + d * 0.022);
           }
           ctx.closePath();
           ctx.fill();
