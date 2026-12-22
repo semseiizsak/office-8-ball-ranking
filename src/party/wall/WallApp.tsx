@@ -26,6 +26,7 @@ import {
 } from '../api';
 import { Confetti, ConfettiHandle, Snow } from '../effects';
 import { PartyAvatar } from '../PartyAvatar';
+import type { Mood } from '../face/face';
 import { CallUp, Champion, drawEvery, DrawPair, FifaDraw, Goal, KnockedOut, PoolDraw, ShowPlayer, Upset, Versus } from '../show/ShowScenes';
 import '../party.css';
 import '../party-wall.css';
@@ -109,10 +110,10 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
           <div className="w-empty">Még senki. Légy te az első 👀</div>
         ) : (
           <Pan>
-            <div className={`wl-ent-grid${players.length > 12 ? ' dense' : ''}${players.length > 24 ? ' tiny' : ''}`}>
+            <div className={`wl-ent-grid${players.length <= 6 ? ' big' : ''}${players.length > 12 ? ' dense' : ''}${players.length > 24 ? ' tiny' : ''}`}>
               {players.map((p) => (
                 <div key={p.id} className={`wl-ent${fresh.has(p.id) ? ' fresh' : ''}`}>
-                  <PartyAvatar name={p.name} src={p.photo} />
+                  <EntrantFace name={p.name} src={p.photo} fresh={fresh.has(p.id)} />
                   <span className="nm">{p.name}</span>
                 </div>
               ))}
@@ -122,6 +123,28 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
       </div>
     </div>
   );
+};
+
+/**
+ * An entrant on the sign-up wall: blinks, and now and then smiles, winks or
+ * laughs. A newcomer laughs first.
+ */
+const EntrantFace: React.FC<{ name: string; src: string | null; fresh: boolean }> = ({ name, src, fresh }) => {
+  const [mood, setMood] = useState<Mood>(fresh ? 'laugh' : 'idle');
+  useEffect(() => {
+    if (!src) return;
+    let timer = 0;
+    const next = (gesture: boolean) => {
+      timer = window.setTimeout(() => {
+        if (gesture) setMood((['smile', 'wink', 'laugh', 'smile'] as Mood[])[Math.floor(Math.random() * 4)]);
+        else setMood('idle');
+        next(!gesture);
+      }, gesture ? 4000 + Math.random() * 7000 : 2600);
+    };
+    next(!fresh);
+    return () => window.clearTimeout(timer);
+  }, [src, fresh]);
+  return <PartyAvatar name={name} src={src} mood={src ? mood : undefined} />;
 };
 
 /** The sign-up deadline, counting down to the millisecond. */
@@ -257,7 +280,7 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
             <div className="br-cell in">
               <div className="br-champ">
                 <span className="br-trophy" aria-hidden="true">🏆</span>
-                <PartyAvatar name={champ.name} src={champ.photo} className="br-champ-av" />
+                <PartyAvatar name={champ.name} src={champ.photo} className="br-champ-av" mood="laugh" />
                 <b className="br-champ-nm">{champ.name}</b>
               </div>
             </div>
@@ -307,7 +330,7 @@ const TipsterBoard: React.FC<{ data: PartyData; burst: (x: number, y: number, n?
         {list.map((t, i) => (
           <li key={t.device_id} className={`tk-row${i === 0 ? ' first' : ''}`} style={{ animationDelay: `${300 + (list.length - 1 - i) * 220}ms` }}>
             <span className="tk-rk num">{i + 1}</span>
-            <PartyAvatar name={t.name ?? '?'} src={t.photo} className="tk-av" />
+            <PartyAvatar name={t.name ?? '?'} src={t.photo} className="tk-av" mood="smile" />
             <span className="tk-nm">{t.name ?? 'Valaki'}</span>
             <span className="tk-sc">
               <b className="num">{t.right_calls}</b>

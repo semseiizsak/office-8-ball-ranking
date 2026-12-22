@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Delaunator from 'delaunator';
 import { detectFace, L, Pt } from './landmarks';
 import type { Mood } from './face';
+import './face.css';
 
 /**
  * A photo that pulls real faces. MediaPipe finds the landmarks, the photo is
@@ -94,7 +95,25 @@ function drawTri(ctx: CanvasRenderingContext2D, img: HTMLImageElement, s0: Pt, s
   ctx.restore();
 }
 
-export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; className?: string }> = ({ src, mood, size = 200, className }) => {
+export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; className?: string; quiet?: boolean }> = ({
+  src,
+  mood,
+  size: fixedSize,
+  className,
+  quiet,
+}) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState(0);
+  useEffect(() => {
+    if (fixedSize || !box.current) return;
+    const el = box.current;
+    const read = () => setMeasured(Math.round(el.clientWidth));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fixedSize]);
+  const size = fixedSize ?? measured;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [rig, setRig] = useState<Rig | null>(null);
   const [failed, setFailed] = useState(false);
@@ -122,7 +141,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
   }, [src]);
 
   useEffect(() => {
-    if (!rig || !canvas.current) return;
+    if (!rig || !canvas.current || size < 4) return;
     const cv = canvas.current;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = Math.round(size * dpr);
@@ -137,6 +156,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
     const cur: State = { ...ZERO };
     const start = performance.now();
     let frame = 0;
+    let last = '';
 
     const render = (now: number) => {
       const t = (now - start) / 1000;
@@ -146,6 +166,14 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
         cur[k] += (goal[k] - cur[k]) * speed;
       });
 
+      // Idle faces cost nothing: draw again only when something moved.
+      const busy = cur.laugh > 0.01 || cur.cry > 0.01 || cur.shock > 0.01;
+      const key = busy ? String(now) : (Object.values(cur) as number[]).map((v) => v.toFixed(3)).join();
+      if (key === last) {
+        frame = requestAnimationFrame(render);
+        return;
+      }
+      last = key;
       const dst: Pt[] = base.map((p) => [p[0], p[1]]);
       const move = (i: number, dx: number, dy: number) => {
         const k = at.get(i);
@@ -291,17 +319,18 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
     return () => cancelAnimationFrame(frame);
   }, [rig, size]);
 
+  const dims = fixedSize ? { width: fixedSize, height: fixedSize } : { width: '100%', height: '100%' };
   if (failed) {
     return (
-      <div className={`lf${className ? ` ${className}` : ''}`} style={{ width: size, height: size }}>
+      <div ref={box} className={`lf${className ? ` ${className}` : ''}`} style={dims}>
         <img src={src} alt="" />
-        <span className="lf-note">Nem találtunk arcot</span>
+        {!quiet && <span className="lf-note">Nem találtunk arcot</span>}
       </div>
     );
   }
   return (
-    <div className={`lf${className ? ` ${className}` : ''}`} style={{ width: size, height: size }}>
-      {rig ? <canvas ref={canvas} style={{ width: size, height: size }} /> : <img src={src} alt="" className="lf-wait" />}
+    <div ref={box} className={`lf${className ? ` ${className}` : ''}`} style={dims}>
+      {rig ? <canvas ref={canvas} /> : <img src={src} alt="" className={quiet ? undefined : 'lf-wait'} />}
     </div>
   );
 };

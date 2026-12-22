@@ -106,7 +106,7 @@ export const PoolDraw: React.FC<{ players: ShowPlayer[]; burst: Burst; pairs?: D
             <span className="sh-ball big">
               <span>{step}</span>
             </span>
-            <PartyAvatar name={current.name} src={current.avatarUrl} className="sh-out-av" />
+            <PartyAvatar name={current.name} src={current.avatarUrl} className="sh-out-av" mood="smile" />
             <span className="sh-out-name">{current.name}</span>
           </div>
         )}
@@ -180,7 +180,7 @@ export const WalkoutCard: React.FC<{ player: ShowPlayer }> = ({ player }) => {
           <span className="r">{w.rating}</span>
           <span className="p">{w.position}</span>
         </div>
-        <PartyAvatar name={player.name} src={player.avatarUrl} className="sh-card-av" />
+        <PartyAvatar name={player.name} src={player.avatarUrl} className="sh-card-av" mood="wink" />
         <span className="sh-card-name">{player.name}</span>
         {player.team && <span className="sh-card-team">{player.team}</span>}
         <span className="sh-card-stat">
@@ -203,11 +203,11 @@ export const Versus: React.FC<{ a: ShowPlayer; b: ShowPlayer; label: string; bur
   return (
     <div className="sh-versus">
       <div className="sh-side l">
-        <PartyAvatar name={a.name} src={a.avatarUrl} className="sh-vs-av" />
+        <PartyAvatar name={a.name} src={a.avatarUrl} className="sh-vs-av" mood="smile" />
         <span className="sh-vs-name">{a.name}</span>
       </div>
       <div className="sh-side r">
-        <PartyAvatar name={b.name} src={b.avatarUrl} className="sh-vs-av" />
+        <PartyAvatar name={b.name} src={b.avatarUrl} className="sh-vs-av" mood="wink" />
         <span className="sh-vs-name">{b.name}</span>
       </div>
       <div className="sh-vs-badge">VS</div>
@@ -226,12 +226,12 @@ export const CallUp: React.FC<{ a: ShowPlayer; b: ShowPlayer; game: PartyGame }>
       <p className="sh-callup-k">Következő meccs</p>
       <div className="sh-callup-row">
         <span className="sh-callup-p">
-          <PartyAvatar name={a.name} src={a.avatarUrl} className="sh-callup-av" />
+          <PartyAvatar name={a.name} src={a.avatarUrl} className="sh-callup-av" mood="smile" />
           {a.name}
         </span>
         <span className="sh-vs">vs</span>
         <span className="sh-callup-p">
-          <PartyAvatar name={b.name} src={b.avatarUrl} className="sh-callup-av" />
+          <PartyAvatar name={b.name} src={b.avatarUrl} className="sh-callup-av" mood="smile" />
           {b.name}
         </span>
       </div>
@@ -268,7 +268,7 @@ export const Goal: React.FC<{
       <div className="sh-goal">{game === 'fifa' ? 'Góóól ⚽' : 'Megvan a frame 🎱'}</div>
       <div className="w-card sh-score">
         <span className="sh-score-p">
-          <PartyAvatar name={scorer.name} src={scorer.avatarUrl} className="sh-score-av" />
+          <PartyAvatar name={scorer.name} src={scorer.avatarUrl} className="sh-score-av" mood="laugh" />
           {scorer.name}
         </span>
         <span key={score[0]} className="sh-score-n num">
@@ -276,7 +276,7 @@ export const Goal: React.FC<{
         </span>
         <span className="sh-score-p r">
           {other.name}
-          <PartyAvatar name={other.name} src={other.avatarUrl} className="sh-score-av" />
+          <PartyAvatar name={other.name} src={other.avatarUrl} className="sh-score-av" mood="shock" />
         </span>
       </div>
     </div>
@@ -289,6 +289,10 @@ export const Upset: React.FC<{ winner: ShowPlayer; loser: ShowPlayer }> = ({ win
     <div className="sh-upset-in">
       <div className="sh-siren" aria-hidden="true">🚨</div>
       <div className="sh-upset-t">Meglepetés</div>
+      <div className="sh-upset-faces">
+        <PartyAvatar name={winner.name} src={winner.avatarUrl} className="sh-upset-av" mood="laugh" />
+        <PartyAvatar name={loser.name} src={loser.avatarUrl} className="sh-upset-av" mood="shock" />
+      </div>
       <div className="sh-upset-s">
         {winner.name} legyőzte a nagy esélyest: {loser.name}
       </div>
@@ -299,7 +303,7 @@ export const Upset: React.FC<{ winner: ShowPlayer; loser: ShowPlayer }> = ({ win
 export const KnockedOut: React.FC<{ player: ShowPlayer }> = ({ player }) => (
   <div className="sh-moment">
     <div className="sh-ko">
-      <PartyAvatar name={player.name} src={player.avatarUrl} className="sh-ko-av" />
+      <PartyAvatar name={player.name} src={player.avatarUrl} className="sh-ko-av" mood="cry" />
       <span className="sh-ko-tromb" aria-hidden="true">🎺</span>
     </div>
     <div className="sh-ko-t">Viszlát, {player.name} 👋</div>
@@ -318,7 +322,7 @@ export const Champion: React.FC<{ player: ShowPlayer; game: PartyGame; burst: Bu
     <div className="sh-moment sh-champ">
       <div className="sh-trophy" aria-hidden="true">🏆</div>
       <div className="sh-champ-av-wrap">
-        <PartyAvatar name={player.name} src={player.avatarUrl} className="sh-champ-av" />
+        <PartyAvatar name={player.name} src={player.avatarUrl} className="sh-champ-av" mood="laugh" />
         <span className="sh-crown" aria-hidden="true">👑</span>
       </div>
       <div className="sh-champ-name">{player.name}</div>

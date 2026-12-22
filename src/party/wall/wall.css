@@ -49,6 +49,10 @@
 @keyframes wl-pan { 0%, 15% { transform: translateY(0); } 45%, 60% { transform: translateY(var(--pan)); } 90%, 100% { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .wl-pan.on { animation: none; } }
 .wl-ent-grid { padding-bottom: calc(var(--u) * .6); display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 8.4), 1fr)); gap: calc(var(--u) * 1); align-content: start; }
+/* A handful of people: big faces, so their gestures read from across the room. */
+.wl-ent-grid.big { grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 13), 1fr)); gap: calc(var(--u) * 1.4); }
+.wl-ent-grid.big .wl-ent .av { width: calc(var(--u) * 11); height: calc(var(--u) * 11); font-size: calc(var(--u) * 3.6); }
+.wl-ent-grid.big .wl-ent .nm { font-size: calc(var(--u) * 1.8); }
 .wl-ent-grid.dense { grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 6.4), 1fr)); gap: calc(var(--u) * .7); }
 .wl-ent-grid.tiny { grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 5), 1fr)); gap: calc(var(--u) * .5); }
 .wl-ent { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .4); min-width: 0; }

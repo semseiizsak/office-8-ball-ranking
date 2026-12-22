@@ -134,3 +134,7 @@
 .sh-pairs.dense .sh-h { grid-column: 1 / -1; }
 .sh-pairs.dense .sh-slot { font-size: calc(var(--u) * 1.4); }
 .sh-pairs.dense .sh-slot .av { width: calc(var(--u) * 3); height: calc(var(--u) * 3); font-size: calc(var(--u) * 1.1); }
+
+/* Upset: the winner laughing, the favourite in shock */
+.sh-upset-faces { display: flex; justify-content: center; gap: calc(var(--u) * 4); margin: calc(var(--u) * 1.6) 0; }
+.sh-upset-av { width: calc(var(--u) * 13) !important; height: calc(var(--u) * 13) !important; font-size: calc(var(--u) * 4) !important; box-shadow: 0 0 0 calc(var(--u) * .5) #111111; }
