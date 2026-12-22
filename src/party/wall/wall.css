@@ -42,7 +42,12 @@
 .wl-cta .wl-when { color: var(--green); font-weight: 900; font-size: calc(var(--u) * 1.8); }
 
 .wl-ents { display: flex; flex-direction: column; padding: calc(var(--u) * 1.6); overflow: hidden; }
-.wl-ent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 8.4), 1fr)); gap: calc(var(--u) * 1); align-content: start; }
+/* Entrant list pans when it does not fit: rests at the top and bottom, slides between. */
+.wl-pan-box { flex: 1; min-height: 0; overflow: hidden; }
+.wl-pan.on { animation: wl-pan var(--pan-dur) ease-in-out infinite; }
+@keyframes wl-pan { 0%, 15% { transform: translateY(0); } 45%, 60% { transform: translateY(var(--pan)); } 90%, 100% { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .wl-pan.on { animation: none; } }
+.wl-ent-grid { padding-bottom: calc(var(--u) * .6); display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 8.4), 1fr)); gap: calc(var(--u) * 1); align-content: start; }
 .wl-ent-grid.dense { grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 6.4), 1fr)); gap: calc(var(--u) * .7); }
 .wl-ent-grid.tiny { grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 5), 1fr)); gap: calc(var(--u) * .5); }
 .wl-ent { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .4); min-width: 0; }

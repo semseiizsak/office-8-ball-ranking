@@ -115,15 +115,52 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
         {players.length === 0 ? (
           <div className="w-empty">Még senki. Légy te az első 👀</div>
         ) : (
-          <div className={`wl-ent-grid${players.length > 12 ? ' dense' : ''}${players.length > 24 ? ' tiny' : ''}`}>
-            {players.map((p) => (
-              <div key={p.id} className={`wl-ent${fresh.has(p.id) ? ' fresh' : ''}`}>
-                <PartyAvatar name={p.name} src={p.photo} />
-                <span className="nm">{p.name}</span>
-              </div>
-            ))}
-          </div>
+          <Pan>
+            <div className={`wl-ent-grid${players.length > 12 ? ' dense' : ''}${players.length > 24 ? ' tiny' : ''}`}>
+              {players.map((p) => (
+                <div key={p.id} className={`wl-ent${fresh.has(p.id) ? ' fresh' : ''}`}>
+                  <PartyAvatar name={p.name} src={p.photo} />
+                  <span className="nm">{p.name}</span>
+                </div>
+              ))}
+            </div>
+          </Pan>
         )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * When the content is taller than its box, pans slowly down and back up so
+ * everyone gets their moment on the wall. Does nothing while it fits.
+ */
+const Pan: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+  useEffect(() => {
+    const measure = () => {
+      if (!box.current || !inner.current) return;
+      const over = inner.current.scrollHeight - box.current.clientHeight;
+      setShift(over > 4 ? Math.ceil(over) : 0);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (box.current) observer.observe(box.current);
+    if (inner.current) observer.observe(inner.current);
+    return () => observer.disconnect();
+  }, []);
+  // About 40 px a second, never quicker than 8 s for a full pass.
+  const seconds = Math.max(8, shift / 40);
+  return (
+    <div ref={box} className="wl-pan-box">
+      <div
+        ref={inner}
+        className={`wl-pan${shift ? ' on' : ''}`}
+        style={shift ? ({ '--pan': `${-shift}px`, '--pan-dur': `${seconds * 2 + 6}s` } as React.CSSProperties) : undefined}
+      >
+        {children}
       </div>
     </div>
   );
