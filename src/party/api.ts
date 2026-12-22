@@ -156,6 +156,12 @@ export const pollVote = (pollId: string, option: number) =>
 export const maybePoll = (game: Game) => rpc<string | null>('xmas_maybe_poll', { p_game: game });
 /** Links this phone to an existing profile, e.g. after switching phones. Returns that profile's device. */
 export const claimProfile = (playerId: string) => rpc<string>('xmas_claim', { p_token: deviceToken(), p_player: playerId });
+export async function setLate(pin: string, game: Game, open: boolean): Promise<void> {
+  const result = await rpc<{ ok?: boolean; error?: string }>('xmas_set_late', { p_pin: pin, p_game: game, p_open: open });
+  if (result?.error) throw new Error(result.error);
+}
+/** Can someone still sign up for this game right now? */
+export const canJoin = (data: PartyData, game: Game) => data.games[game] === 'signup' || (data.games[game] === 'live' && data.late[game]);
 export async function showTipsters(pin: string): Promise<void> {
   const result = await rpc<{ ok?: boolean; error?: string }>('xmas_show_tipsters', { p_pin: pin });
   if (result?.error) throw new Error(result.error);
@@ -175,6 +181,8 @@ export interface PartyData {
   ready: boolean;
   online: boolean;
   games: Record<Game, GameStatus>;
+  /** Late sign-up allowed while the game runs. */
+  late: Record<Game, boolean>;
   players: XPlayer[];
   matches: XMatch[];
   votes: XVote[];
@@ -187,6 +195,7 @@ const EMPTY: PartyData = {
   ready: false,
   online: true,
   games: { fifa: 'signup', pool: 'signup' },
+  late: { fifa: true, pool: true },
   players: [],
   matches: [],
   votes: [],
@@ -217,9 +226,14 @@ async function loadAll(): Promise<Omit<PartyData, 'ready' | 'online'>> {
   const failed = [games, players, matches, votes, polls, pollVotes, tipsters].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);
   const status = { fifa: 'signup', pool: 'signup' } as Record<Game, GameStatus>;
-  for (const row of games.data ?? []) status[row.game as Game] = row.status as GameStatus;
+  const late = { fifa: true, pool: true } as Record<Game, boolean>;
+  for (const row of games.data ?? []) {
+    status[row.game as Game] = row.status as GameStatus;
+    late[row.game as Game] = row.late !== false;
+  }
   return {
     games: status,
+    late,
     players: (players.data ?? []) as XPlayer[],
     matches: (matches.data ?? []) as XMatch[],
     votes: (votes.data ?? []) as XVote[],
@@ -255,8 +269,13 @@ export function usePartyData(): PartyData {
 
     let channel: RealtimeChannel = supabase.channel('xmas-data');
     channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'xmas_games' }, (change) => {
-      const row = change.new as { game?: Game; status?: GameStatus };
-      if (row?.game && row.status) setData((d) => ({ ...d, games: { ...d.games, [row.game as Game]: row.status as GameStatus } }));
+      const row = change.new as { game?: Game; status?: GameStatus; late?: boolean };
+      if (row?.game && row.status)
+        setData((d) => ({
+          ...d,
+          games: { ...d.games, [row.game as Game]: row.status as GameStatus },
+          late: { ...d.late, [row.game as Game]: row.late !== false },
+        }));
     });
     (Object.keys(TABLES) as TableKey[]).forEach((key) => {
       const spec = TABLES[key];

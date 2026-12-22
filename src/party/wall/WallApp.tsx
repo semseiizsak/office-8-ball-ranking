@@ -374,7 +374,7 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
       )}
       <div className="wl-mini-qr br-qr">
         <Qr url={phoneUrl()} />
-        <span>Tippelj te is</span>
+        <span>Szállj be vagy tippelj</span>
       </div>
     </div>
   );
@@ -534,7 +534,7 @@ export const WallApp: React.FC = () => {
   const pushCueRef = useRef<(cue: XCue) => void>(() => undefined);
   const addReactionRef = useRef<(r: Reaction) => void>(() => undefined);
   const sim = useDemoParty(SIM, (c) => pushCueRef.current(c), (r) => addReactionRef.current(r));
-  const data = SIM ? sim ?? { ...live, players: [], matches: [], votes: [], tipsters: [], games: { fifa: 'signup', pool: 'signup' } } : live;
+  const data = SIM ? sim ?? { ...live, players: [], matches: [], votes: [], tipsters: [], games: { fifa: 'signup', pool: 'signup' }, late: { fifa: false, pool: false } } : live;
   const now = useNow(1000);
   const dataRef = useRef(data);
   dataRef.current = data;

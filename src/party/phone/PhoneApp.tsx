@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   countdownTo,
+  canJoin,
   claimProfile,
   errorText,
   finalMatch,
@@ -259,7 +260,7 @@ const NewProfile: React.FC<{
   onPick: (() => void) | null;
 }> = ({ data, mine, initial, onCancel, onDone, onPick }) => {
   const known = mine.find((p) => p.photo) ?? mine[0] ?? null;
-  const open = GAMES.filter((g) => data.games[g] === 'signup' && !mine.some((p) => p.game === g));
+  const open = GAMES.filter((g) => canJoin(data, g) && !mine.some((p) => p.game === g));
   const [name, setName] = useState(known?.name ?? '');
   const [photo, setPhoto] = useState<string | null>(known?.photo ?? null);
   const [picked, setPicked] = useState<Game[]>(initial && open.includes(initial) ? [initial] : open.length === 1 ? open : []);
@@ -452,6 +453,18 @@ const GameView: React.FC<{ data: PartyData; game: Game; device: string; mine: XP
 
   const live = liveMatch(data, game);
   const upcoming = upcomingMatches(data, game);
+  const lateJoin = !entry && canJoin(data, game) ? (
+    <div className="card">
+      <div className="row-f">
+        <b className="grow" style={{ fontWeight: 500 }}>Még beszállhatsz</b>
+        <span className="pill nt">{GAME_INFO[game].short}</span>
+      </div>
+      <p className="xp-sub">A bajnokság már megy, de még be tudunk sorolni a következő szabad helyre.</p>
+      <button className="btn p full" type="button" onClick={onJoin}>
+        Jelentkezem
+      </button>
+    </div>
+  ) : null;
   const final = finalMatch(data, game);
   const champion = status === 'done' && final ? playerById(data, final.winner_id) : null;
 
@@ -468,6 +481,7 @@ const GameView: React.FC<{ data: PartyData; game: Game; device: string; mine: XP
           <p className="xp-sub">{game === 'fifa' ? 'A 2026-os FIFA bajnok.' : 'A 2026-os biliárdbajnok.'}</p>
         </div>
       )}
+      {lateJoin}
       {live && <MatchCard data={data} match={live} device={device} mine={mine} now={now} title="Most megy" />}
       {upcoming.slice(0, 3).map((m, i) => (
         <MatchCard key={m.id} data={data} match={m} device={device} mine={mine} now={now} title={i === 0 && !live ? 'Következik' : 'Utána'} />

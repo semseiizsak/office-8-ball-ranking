@@ -12,6 +12,7 @@ import {
   playersOf,
   roundLabel,
   roundsOf,
+  setLate,
   showTipsters,
   usePartyData,
   voteSplit,
@@ -209,6 +210,27 @@ const Console: React.FC<{ pin: string; onLogout: () => void }> = ({ pin, onLogou
               </button>
               {players.length < 2 && <p className="lbl">Legalább 2 jelentkező kell.</p>}
             </>
+          )}
+          {status === 'live' && (
+            <button
+              className={`btn ${data.late[game] ? 's' : 'd'} full${busy === 'late' ? ' loading' : ''}`}
+              type="button"
+              disabled={!!busy}
+              onClick={async () => {
+                setBusy('late');
+                try {
+                  await setLate(pin, game, !data.late[game]);
+                  setToast({ kind: 'ok', text: data.late[game] ? 'Késői jelentkezés lezárva.' : 'Késői jelentkezés nyitva.' });
+                } catch (e) {
+                  setToast({ kind: 'er', text: errorText(e) });
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              <Icon n={data.late[game] ? 'lock-simple-open' : 'lock-simple'} />
+              {data.late[game] ? 'Késői jelentkezés nyitva, lezárom' : 'Késői jelentkezés zárva, kinyitom'}
+            </button>
           )}
           {status !== 'signup' && (
             <button

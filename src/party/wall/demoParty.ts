@@ -46,6 +46,7 @@ export function useDemoParty(size: number, onCue: (cue: XCue) => void, onReactio
       ready: true,
       online: true,
       games: { fifa: 'signup', pool: 'signup' } as Record<Game, GameStatus>,
+      late: { fifa: false, pool: false },
       players: [],
       matches: [],
       votes: [],
