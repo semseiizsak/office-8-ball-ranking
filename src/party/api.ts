@@ -129,6 +129,7 @@ const ERRORS: Record<string, string> = {
   next_started: 'A következő meccs már elindult, ezt nem lehet visszanyitni.',
   poll_open: 'Már fut egy szavazás.',
   no_player: 'Ez a profil már nincs meg.',
+  bad_score: 'Adj meg két számot 0 és 99 között.',
 };
 
 export function errorText(error: unknown): string {
@@ -156,6 +157,11 @@ export const pollVote = (pollId: string, option: number) =>
 export const maybePoll = (game: Game) => rpc<string | null>('xmas_maybe_poll', { p_game: game });
 /** Links this phone to an existing profile, e.g. after switching phones. Returns that profile's device. */
 export const claimProfile = (playerId: string) => rpc<string>('xmas_claim', { p_token: deviceToken(), p_player: playerId });
+/** Final score in one go, no goal moments on the wall. */
+export async function setScore(pin: string, matchId: string, a: number, b: number): Promise<void> {
+  const result = await rpc<{ ok?: boolean; error?: string }>('xmas_set_score', { p_pin: pin, p_match: matchId, p_a: a, p_b: b });
+  if (result?.error) throw new Error(result.error);
+}
 export async function setLate(pin: string, game: Game, open: boolean): Promise<void> {
   const result = await rpc<{ ok?: boolean; error?: string }>('xmas_set_late', { p_pin: pin, p_game: game, p_open: open });
   if (result?.error) throw new Error(result.error);

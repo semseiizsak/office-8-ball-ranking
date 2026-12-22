@@ -13,6 +13,7 @@ import {
   roundLabel,
   roundsOf,
   setLate,
+  setScore,
   showTipsters,
   usePartyData,
   voteSplit,
@@ -294,6 +295,20 @@ const Console: React.FC<{ pin: string; onLogout: () => void }> = ({ pin, onLogou
             onScore={(side, delta) => void run(`score-${side}${delta}`, 'score', { match: live.id, side, delta })}
             onCallup={() => void run('callup', 'callup', { match: live.id }, 'Szólítás a falon.')}
             onFinish={(winner, name) => ask(`finish-${winner}`, () => void run(`finish-${winner}`, 'finish', { match: live.id, winner }, `${name} nyert.`))}
+            onFinal={async (sa, sb) => {
+              if (sa === sb) return setToast({ kind: 'er', text: 'Döntetlen nem lehet, valakinek tovább kell jutnia.' });
+              const winner = sa > sb ? live.a_id : live.b_id;
+              setBusy('final');
+              try {
+                await setScore(pin, live.id, sa, sb);
+                await admin(pin, 'finish', { match: live.id, winner });
+                setToast({ kind: 'ok', text: `Rögzítve: ${sa}:${sb}.` });
+              } catch (e) {
+                setToast({ kind: 'er', text: errorText(e) });
+              } finally {
+                setBusy(null);
+              }
+            }}
           />
         )}
 
@@ -407,7 +422,10 @@ const LiveControl: React.FC<{
   onScore: (side: 'a' | 'b', delta: number) => void;
   onCallup: () => void;
   onFinish: (winner: string, name: string) => void;
-}> = ({ data, match, label, busy, confirm, onScore, onCallup, onFinish }) => {
+  onFinal: (a: number, b: number) => void;
+}> = ({ data, match, label, busy, confirm, onScore, onCallup, onFinish, onFinal }) => {
+  const [fa, setFa] = useState('');
+  const [fb, setFb] = useState('');
   const a = playerById(data, match.a_id);
   const b = playerById(data, match.b_id);
   const split = voteSplit(data, match);
@@ -446,6 +464,29 @@ const LiveControl: React.FC<{
         <Icon n="megaphone" />
         Szólítás újra
       </button>
+      {match.game === 'fifa' && (
+        <div className="tile" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <b className="w500">Végeredmény gólanimáció nélkül</b>
+          <div className="row-f" style={{ flexWrap: 'nowrap' }}>
+            <span className="inp" style={{ flex: 1 }}>
+              <input inputMode="numeric" placeholder={a?.name ?? 'A'} value={fa} onChange={(e) => setFa(e.target.value.replace(/\D/g, '').slice(0, 2))} aria-label={`${a?.name ?? ''} gólok`} />
+            </span>
+            <span className="w500">:</span>
+            <span className="inp" style={{ flex: 1 }}>
+              <input inputMode="numeric" placeholder={b?.name ?? 'B'} value={fb} onChange={(e) => setFb(e.target.value.replace(/\D/g, '').slice(0, 2))} aria-label={`${b?.name ?? ''} gólok`} />
+            </span>
+          </div>
+          <button
+            className={`btn d full${busy === 'final' ? ' loading' : ''}`}
+            type="button"
+            disabled={!!busy || fa === '' || fb === ''}
+            onClick={() => onFinal(Number(fa), Number(fb))}
+          >
+            Mentés és lezárás
+          </button>
+          <span className="lbl">A nagyobb pontszámú jut tovább. A gól animáció nem fut le.</span>
+        </div>
+      )}
       <div className="xp-picks">
         {sides.map(({ side, p }) =>
           p ? (
