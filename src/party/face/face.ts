@@ -10,7 +10,7 @@ export const FACE = {
   oval: { x: 0.5, y: 0.5, rx: 0.3, ry: 0.4 },
 } as const;
 
-export type Mood = 'idle' | 'smile' | 'laugh' | 'cry' | 'shock' | 'wink';
+export type Mood = 'idle' | 'smile' | 'laugh' | 'cry' | 'shock' | 'wink' | 'smirk' | 'kiss' | 'angry' | 'yawn' | 'skeptic' | 'love' | 'cool';
 
 export const MOODS: { mood: Mood; label: string }[] = [
   { mood: 'smile', label: 'Mosoly' },
@@ -18,6 +18,13 @@ export const MOODS: { mood: Mood; label: string }[] = [
   { mood: 'cry', label: 'Sírás' },
   { mood: 'shock', label: 'Döbbenet' },
   { mood: 'wink', label: 'Kacsintás' },
+  { mood: 'smirk', label: 'Félmosoly' },
+  { mood: 'kiss', label: 'Puszi' },
+  { mood: 'love', label: 'Szerelmes' },
+  { mood: 'cool', label: 'Laza' },
+  { mood: 'skeptic', label: 'Gyanakvó' },
+  { mood: 'angry', label: 'Mérges' },
+  { mood: 'yawn', label: 'Ásítás' },
   { mood: 'idle', label: 'Pislogás' },
 ];
 

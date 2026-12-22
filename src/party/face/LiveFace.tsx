@@ -43,13 +43,15 @@ function buildRig(img: HTMLImageElement, lm: Pt[]): Rig {
   return { img, src, at, tris, lm, d };
 }
 
-type State = { smile: number; laugh: number; cry: number; shock: number; wink: number; blink: number };
-const ZERO: State = { smile: 0, laugh: 0, cry: 0, shock: 0, wink: 0, blink: 0 };
+type State = {
+  smile: number; laugh: number; cry: number; shock: number; wink: number; blink: number;
+  smirk: number; kiss: number; angry: number; yawn: number; skeptic: number; love: number; cool: number;
+};
+const ZERO: State = { smile: 0, laugh: 0, cry: 0, shock: 0, wink: 0, blink: 0, smirk: 0, kiss: 0, angry: 0, yawn: 0, skeptic: 0, love: 0, cool: 0 };
 
-function targetFor(mood: Mood, t: number, seed: number): State {
+/** What a mood wants; blinking is added separately, on its own clock. */
+function targetFor(mood: Mood, t: number): State {
   const s = { ...ZERO };
-  // A natural blink every few seconds, unless the eyes are busy.
-  const blinking = (t + seed) % 3.8 < 0.16;
   if (mood === 'smile') s.smile = 1;
   if (mood === 'laugh') s.laugh = 1;
   if (mood === 'cry') s.cry = 1;
@@ -58,8 +60,25 @@ function targetFor(mood: Mood, t: number, seed: number): State {
     s.smile = 0.55;
     s.wink = (t % 2.6) < 1.5 ? 1 : 0;
   }
-  if (blinking && mood !== 'laugh' && mood !== 'wink' && mood !== 'shock') s.blink = 1;
+  if (mood === 'smirk') s.smirk = 1;
+  if (mood === 'kiss') s.kiss = 1;
+  if (mood === 'angry') s.angry = 1;
+  if (mood === 'yawn') s.yawn = 1;
+  if (mood === 'skeptic') s.skeptic = 1;
+  if (mood === 'love') s.love = 1;
+  if (mood === 'cool') s.cool = 1;
   return s;
+}
+
+function heart(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  const top = y - size * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(x, top + size * 0.3);
+  ctx.bezierCurveTo(x, top, x - size * 0.5, top, x - size * 0.5, top + size * 0.3);
+  ctx.bezierCurveTo(x - size * 0.5, top + size * 0.6, x, top + size * 0.8, x, top + size);
+  ctx.bezierCurveTo(x, top + size * 0.8, x + size * 0.5, top + size * 0.6, x + size * 0.5, top + size * 0.3);
+  ctx.bezierCurveTo(x + size * 0.5, top, x, top, x, top + size * 0.3);
+  ctx.fill();
 }
 
 function drawTri(ctx: CanvasRenderingContext2D, img: HTMLImageElement, s0: Pt, s1: Pt, s2: Pt, d0: Pt, d1: Pt, d2: Pt) {
@@ -152,22 +171,29 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
     const scale = Math.max(cv.width / img.naturalWidth, cv.height / img.naturalHeight);
     const ox = (cv.width - img.naturalWidth * scale) / 2;
     const oy = (cv.height - img.naturalHeight * scale) / 2;
-    const seed = Math.random() * 4;
     const cur: State = { ...ZERO };
+    // Real blinking: every 2 to 6 seconds, about 130 ms, now and then twice in a row.
+    let nextBlink = 0.6 + Math.random() * 3;
+    let blinkEnd = -1;
     const start = performance.now();
     let frame = 0;
     let last = '';
 
     const render = (now: number) => {
       const t = (now - start) / 1000;
-      const goal = targetFor(moodRef.current, t, seed);
+      const goal = targetFor(moodRef.current, t);
+      if (t >= nextBlink) {
+        blinkEnd = t + 0.13;
+        nextBlink = Math.random() < 0.18 ? t + 0.32 : t + 2 + Math.random() * 4;
+      }
+      goal.blink = t < blinkEnd ? 1 : 0;
       (Object.keys(cur) as (keyof State)[]).forEach((k) => {
-        const speed = k === 'blink' || k === 'wink' ? 0.45 : 0.14;
+        const speed = k === 'blink' ? 0.6 : k === 'wink' ? 0.45 : 0.14;
         cur[k] += (goal[k] - cur[k]) * speed;
       });
 
       // Idle faces cost nothing: draw again only when something moved.
-      const busy = cur.laugh > 0.01 || cur.cry > 0.01 || cur.shock > 0.01;
+      const busy = [cur.laugh, cur.cry, cur.shock, cur.kiss, cur.angry, cur.yawn, cur.love].some((v) => v > 0.01);
       const key = busy ? String(now) : (Object.values(cur) as number[]).map((v) => v.toFixed(3)).join();
       if (key === last) {
         frame = requestAnimationFrame(render);
@@ -187,15 +213,32 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
       const side = (i: number) => Math.sign(P(i)[0] - midX); // -1 left of the mouth, +1 right
       const edge = (i: number) => Math.min(1, Math.abs(P(i)[0] - midX) / halfW); // 0 centre, 1 corner
 
-      const S = cur.smile + cur.laugh * 0.9;
+      const S = cur.smile + cur.laugh * 0.9 + cur.love * 0.6;
       const C = cur.cry;
       const K = cur.shock;
-      const jaw = K * 0.7 + cur.laugh * (0.42 + 0.28 * Math.sin(t * 15));
+      const Sm = cur.smirk + cur.cool * 0.7;
+      const Ki = cur.kiss;
+      const A = cur.angry;
+      const Y = cur.yawn;
+      const Sk = cur.skeptic;
+      const jaw = K * 0.7 + cur.laugh * (0.42 + 0.28 * Math.sin(t * 15)) + Y * (0.55 + 0.08 * Math.sin(t * 1.6));
+      const mouthY = (P(13)[1] + P(14)[1]) / 2;
 
       // mouth corners
       for (const [i, sgn] of [[L.cornerL, -1], [L.innerCornerL, -1], [L.cornerR, 1], [L.innerCornerR, 1]] as [number, number][]) {
         const real = Math.sign(P(i)[0] - midX) || sgn;
-        move(i, real * d * (0.1 * S - 0.02 * C - 0.06 * K), d * (-0.14 * S + 0.1 * C + 0.06 * jaw));
+        move(
+          i,
+          real * d * (0.1 * S - 0.02 * C - 0.06 * K - 0.09 * Ki - 0.02 * A - 0.05 * Y + (real > 0 ? 0.06 * Sm : 0)),
+          d * (-0.14 * S + 0.1 * C + 0.06 * jaw + 0.05 * A + (real > 0 ? -0.13 * Sm : 0.01 * Sm)),
+        );
+      }
+      // smirk: only the right side of the mouth lifts
+      for (const i of [...L.upperLipOut, ...L.upperLipIn, ...L.lowerLipOut, ...L.lowerLipIn]) {
+        const w = edge(i);
+        if (Sm > 0.01 && side(i) > 0) move(i, d * 0.04 * Sm * w, -d * 0.1 * Sm * w * w);
+        // kiss: the lips gather towards the middle
+        if (Ki > 0.01) move(i, (midX - P(i)[0]) * 0.32 * Ki, (mouthY - P(i)[1]) * 0.15 * Ki);
       }
       for (const i of [...L.upperLipOut, ...L.upperLipIn]) {
         const w = edge(i);
@@ -209,15 +252,20 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
         const near = 1 - Math.min(1, Math.abs(P(i)[0] - midX) / (halfW * 2.2));
         move(i, 0, d * (0.3 * jaw * near + 0.012 * C * Math.sin(t * 26)));
       }
-      for (const i of [...L.cheekL, ...L.cheekR]) move(i, side(i) * d * 0.025 * S, -d * 0.08 * S);
+      for (const i of [...L.cheekL, ...L.cheekR]) {
+        move(i, side(i) * d * 0.025 * S, -d * 0.08 * S - (side(i) > 0 ? d * 0.06 * Sm : 0));
+        if (Ki > 0.01) move(i, -side(i) * d * 0.035 * Ki, 0);
+      }
 
       // brows
-      L.browL.forEach((i, n) => move(i, n >= 3 ? d * 0.02 * C : 0, d * (-0.15 * K + (n >= 3 ? -0.1 * C : 0.03 * C) + 0.02 * cur.laugh)));
-      L.browR.forEach((i, n) => move(i, n >= 3 ? -d * 0.02 * C : 0, d * (-0.15 * K + (n >= 3 ? -0.1 * C : 0.03 * C) + 0.02 * cur.laugh)));
+      const brow = (n: number) => d * (-0.15 * K - 0.05 * Y + (n >= 3 ? -0.1 * C + 0.1 * A : 0.03 * C - 0.02 * A) + 0.02 * cur.laugh);
+      L.browL.forEach((i, n) => move(i, n >= 3 ? d * (0.02 * C + 0.03 * A) : 0, brow(n) + d * 0.05 * Sk));
+      L.browR.forEach((i, n) => move(i, n >= 3 ? -d * (0.02 * C + 0.03 * A) : 0, brow(n) - d * 0.14 * Sk));
 
       // eyelids: the upper lid slides down onto the lower one
-      const closeL = Math.min(1, Math.max(cur.blink, cur.laugh * 0.85, 0.35 * C + 0.25 * S));
-      const closeR = Math.min(1, Math.max(cur.blink, cur.laugh * 0.85, cur.wink, 0.35 * C + 0.25 * S));
+      const squint = 0.35 * C + 0.25 * S + 0.3 * A + 0.65 * Y + 0.15 * Sm;
+      const closeL = Math.min(1, Math.max(cur.blink, cur.laugh * 0.85, squint + 0.4 * Sk));
+      const closeR = Math.min(1, Math.max(cur.blink, cur.laugh * 0.85, cur.wink, squint));
       const lids = (upper: number[], lower: number[], close: number) =>
         upper.forEach((u, n) => {
           const lo = lower[n];
@@ -232,7 +280,7 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
       // draw
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cv.width, cv.height);
-      const tilt = cur.laugh * Math.sin(t * 15) * 0.04 - cur.wink * 0.06;
+      const tilt = cur.laugh * Math.sin(t * 15) * 0.04 - cur.wink * 0.06 + A * Math.sin(t * 32) * 0.02 + Sk * 0.06 - Y * 0.04;
       const lift = -K * Math.max(0, Math.sin(t * 2.6)) * 0.04 * cv.height;
       ctx.translate(cv.width / 2, cv.height * 0.85 + lift);
       ctx.rotate(tilt);
@@ -312,6 +360,68 @@ export const LiveFace: React.FC<{ src: string; mood: Mood; size?: number; classN
           ctx.fill();
           ctx.globalAlpha = 1;
         }
+      }
+      // eye centres and the line between them, for glasses and heart eyes
+      const eyeC = (a: number, b: number): Pt => {
+        const p = dst[at.get(a)!];
+        const q = dst[at.get(b)!];
+        return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      };
+      const eL = eyeC(33, 133);
+      const eR = eyeC(263, 362);
+      const eyeW = Math.hypot(P(33)[0] - P(133)[0], P(33)[1] - P(133)[1]);
+      const angle = Math.atan2(eR[1] - eL[1], eR[0] - eL[0]);
+
+      if (A > 0.05) {
+        const nose = dst[at.get(1)!];
+        const g = ctx.createRadialGradient(nose[0], nose[1], 0, nose[0], nose[1], d * 1.1);
+        g.addColorStop(0, `rgba(229,56,59,${0.18 * A})`);
+        g.addColorStop(1, 'rgba(229,56,59,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(nose[0] - d * 1.2, nose[1] - d * 1.2, d * 2.4, d * 2.4);
+      }
+      if (cur.love > 0.05) {
+        ctx.globalAlpha = Math.min(1, cur.love * 1.4);
+        ctx.fillStyle = '#E5383B';
+        const pulse = 1 + 0.12 * Math.sin(t * 9);
+        for (const e of [eL, eR]) heart(ctx, e[0], e[1], eyeW * 1.25 * pulse);
+        ctx.globalAlpha = 1;
+      }
+      if (Ki > 0.3) {
+        const m = dst[at.get(0)!];
+        for (const off of [0, 0.5]) {
+          const ph = (t * 0.7 + off) % 1;
+          ctx.globalAlpha = Ki * (ph < 0.15 ? ph / 0.15 : 1 - (ph - 0.15) / 0.85);
+          ctx.fillStyle = '#E5383B';
+          heart(ctx, m[0] + d * 0.25 + ph * d * 0.35, m[1] - ph * d * 0.9, d * 0.22);
+        }
+        ctx.globalAlpha = 1;
+      }
+      if (cur.cool > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, cur.cool * 1.3);
+        const mid: Pt = [(eL[0] + eR[0]) / 2, (eL[1] + eR[1]) / 2];
+        const half = Math.hypot(eR[0] - eL[0], eR[1] - eL[1]) / 2;
+        ctx.translate(mid[0], mid[1] - eyeW * 0.05);
+        ctx.rotate(angle);
+        ctx.fillStyle = '#111111';
+        const lw = eyeW * 1.55;
+        const lh = eyeW * 1.0;
+        for (const x of [-half, half]) {
+          ctx.beginPath();
+          ctx.roundRect(x - lw / 2, -lh / 2, lw, lh, [lh * 0.2, lh * 0.2, lh * 0.5, lh * 0.5]);
+          ctx.fill();
+        }
+        ctx.fillRect(-half + lw / 2 - 2, -lh * 0.38, half * 2 - lw + 4, lh * 0.14);
+        ctx.strokeStyle = 'rgba(255,255,255,.35)';
+        ctx.lineWidth = Math.max(1, eyeW * 0.08);
+        for (const x of [-half, half]) {
+          ctx.beginPath();
+          ctx.moveTo(x - lw * 0.28, -lh * 0.18);
+          ctx.lineTo(x - lw * 0.08, -lh * 0.3);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
       frame = requestAnimationFrame(render);
     };
