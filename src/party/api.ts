@@ -364,7 +364,22 @@ export function useReactions(onReaction: (reaction: Reaction) => void) {
 export const playersOf = (data: PartyData, game: Game) => data.players.filter((p) => p.game === game);
 export const matchesOf = (data: PartyData, game: Game) =>
   data.matches.filter((m) => m.game === game).sort((a, b) => a.round - b.round || a.slot - b.slot);
-export const roundsOf = (data: PartyData, game: Game) => Math.max(0, ...matchesOf(data, game).map((m) => m.round));
+/** How many players started: everyone in round 1, bye included. */
+export const fieldOf = (data: PartyData, game: Game) =>
+  matchesOf(data, game)
+    .filter((m) => m.round === 1)
+    .reduce((n, m) => n + (m.a_id ? 1 : 0) + (m.b_id ? 1 : 0), 0);
+
+/** Players still in at the start of each round: everyone plays, an odd round gives one bye. */
+export const entrantsPerRound = (field: number) => {
+  const list: number[] = [];
+  for (let n = field; n > 1; n = Math.ceil(n / 2)) list.push(n);
+  return list;
+};
+
+/** Rounds the whole tournament will take; later rounds are created as earlier ones finish. */
+export const roundsOf = (data: PartyData, game: Game) =>
+  Math.max(entrantsPerRound(fieldOf(data, game)).length, ...matchesOf(data, game).map((m) => m.round), 0);
 
 export function roundLabel(round: number, rounds: number): string {
   const left = rounds - round;
@@ -377,8 +392,8 @@ export function roundLabel(round: number, rounds: number): string {
 export const liveMatch = (data: PartyData, game: Game) => matchesOf(data, game).find((m) => m.status === 'live') ?? null;
 export const upcomingMatches = (data: PartyData, game: Game) => matchesOf(data, game).filter((m) => m.status === 'ready');
 export const finalMatch = (data: PartyData, game: Game) => {
-  const list = matchesOf(data, game);
-  return list.length ? list[list.length - 1] : null;
+  const rounds = roundsOf(data, game);
+  return matchesOf(data, game).find((m) => m.round === rounds && !m.bye) ?? null;
 };
 
 export function voteSplit(data: PartyData, match: XMatch) {

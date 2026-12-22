@@ -169,3 +169,6 @@
 .br-pre-row .sc { font-weight: 900; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .br-pre-row.live { background: #fff; box-shadow: 0 0 0 calc(var(--u) * .3) var(--green); }
 .br-pre-row.next { box-shadow: inset 0 0 0 2px var(--ink); }
+
+/* Uneven fields re-pair every round, so the tree lines would lie: hide them. */
+.br.free .br-cell::before, .br.free .br-cell::after, .br.free .br-cell.in > :first-child::before { display: none; }

@@ -73,48 +73,42 @@ export function useDemoParty(size: number, onCue: (cue: XCue) => void, onReactio
       return [...rows.values()].sort((a, b) => b.right_calls - a.right_calls || a.wrong_calls - b.wrong_calls);
     };
 
+    const blank = (game: Game, round: number, slot: number): XMatch => ({
+      id: id('m'), game, round, slot, a_id: null, b_id: null, winner_id: null, score_a: 0, score_b: 0,
+      status: 'waiting', bye: false, started_at: null, finished_at: null,
+    });
+
+    /** Everyone plays: pair up the list; an odd one out gets a bye (someone without one yet). */
+    const buildRound = (game: Game, round: number, ids: string[]) => {
+      let list = [...ids];
+      let slot = 0;
+      if (list.length % 2 === 1) {
+        const hadBye = new Set(state.matches.filter((m) => m.game === game && m.bye).map((m) => m.a_id));
+        const lucky = [...list].reverse().find((p) => !hadBye.has(p)) ?? list[list.length - 1];
+        state.matches.push({ ...blank(game, round, slot++), a_id: lucky, winner_id: lucky, status: 'done', bye: true });
+        list = list.filter((p) => p !== lucky);
+      }
+      for (let i = 0; i + 1 < list.length; i += 2) state.matches.push({ ...blank(game, round, slot++), a_id: list[i], b_id: list[i + 1], status: 'ready' });
+    };
+
     const draw = (game: Game) => {
       const ids = state.players.filter((p) => p.game === game).map((p) => p.id).sort(() => Math.random() - 0.5);
-      let sizeN = 2;
-      while (sizeN < ids.length) sizeN *= 2;
-      const rounds = Math.log2(sizeN);
-      for (let r = 1; r <= rounds; r++)
-        for (let s = 0; s < sizeN / 2 ** r; s++)
-          state.matches.push({
-            id: id('m'), game, round: r, slot: s, a_id: null, b_id: null, winner_id: null, score_a: 0, score_b: 0,
-            status: 'waiting', bye: false, started_at: null, finished_at: null,
-          });
-      const half = sizeN / 2;
-      const byes = sizeN - ids.length;
-      let k = 0;
-      for (let s = 0; s < half; s++) {
-        const pos = s % 2 === 0 ? s / 2 : Math.floor((half + 1) / 2) + Math.floor(s / 2);
-        const m = state.matches.find((x) => x.game === game && x.round === 1 && x.slot === s)!;
-        if (pos < byes) {
-          Object.assign(m, { a_id: ids[k], winner_id: ids[k], status: 'done', bye: true });
-          k++;
-          advance(m);
-        } else {
-          Object.assign(m, { a_id: ids[k], b_id: ids[k + 1], status: 'ready' });
-          k += 2;
-        }
-      }
+      buildRound(game, 1, ids);
       state.games = { ...state.games, [game]: 'live' };
       const pairs = state.matches.filter((m) => m.game === game && m.round === 1).sort((a, b) => a.slot - b.slot).map((m) => ({ a: m.a_id, b: m.b_id }));
       cue(game, 'draw', { pairs });
     };
 
     const advance = (m: XMatch) => {
-      const rounds = Math.max(...state.matches.filter((x) => x.game === m.game).map((x) => x.round));
-      if (m.round === rounds) {
+      const round = state.matches.filter((x) => x.game === m.game && x.round === m.round);
+      if (round.some((x) => x.status !== 'done')) return;
+      const winners = round.sort((a, b) => a.slot - b.slot).map((x) => x.winner_id!);
+      if (winners.length <= 1) {
         state.games = { ...state.games, [m.game]: 'done' };
-        cue(m.game, 'champion', { player: m.winner_id });
+        cue(m.game, 'champion', { player: winners[0] });
         return;
       }
-      const next = state.matches.find((x) => x.game === m.game && x.round === m.round + 1 && x.slot === Math.floor(m.slot / 2))!;
-      if (m.slot % 2 === 0) next.a_id = m.winner_id;
-      else next.b_id = m.winner_id;
-      if (next.a_id && next.b_id && next.status === 'waiting') next.status = 'ready';
+      buildRound(m.game, m.round + 1, winners);
     };
 
     const playGame = async (game: Game, field: number, photos: string[], delay: number) => {
@@ -187,7 +181,7 @@ export function useDemoParty(size: number, onCue: (cue: XCue) => void, onReactio
         Object.assign(m, { status: 'done', winner_id: winner, finished_at: new Date().toISOString() });
         const wv = state.votes.filter((v) => v.match_id === m.id && v.pick_id === winner).length;
         const lv = state.votes.filter((v) => v.match_id === m.id && v.pick_id === loser).length;
-        const final = m.round === Math.max(...state.matches.filter((x) => x.game === game).map((x) => x.round));
+        const final = state.matches.filter((x) => x.game === game && x.round === m.round).length === 1;
         if (wv + lv >= 3 && wv < lv) cue(game, 'upset', { match: m.id, winner, loser });
         if (!final) cue(game, 'knockout', { match: m.id, player: loser, winner });
         advance(m);

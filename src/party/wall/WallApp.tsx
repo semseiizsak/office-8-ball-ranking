@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   countdownTo,
+  fieldOf,
+  entrantsPerRound,
   finalMatch,
   Game,
   GAME_INFO,
@@ -260,13 +262,17 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
   const champ = final?.status === 'done' ? playerById(data, final.winner_id) : null;
   // Option B for big fields (17+): the early rounds become a compact list of
   // the real matches, and the drawn bracket starts at the round of 16.
+  const field = fieldOf(data, game);
+  const perRound = entrantsPerRound(field);
+  // Connector lines only make sense when every round halves cleanly.
+  const clean = field > 0 && (field & (field - 1)) === 0;
   const start = rounds >= 5 ? rounds - 3 : 1;
   const early = start > 1 ? all.filter((m) => m.round < start && !m.bye) : [];
-  const firstRound = all.filter((m) => m.round === start).length;
+  const firstRound = Math.max(all.filter((m) => m.round === start).length, Math.ceil((perRound[start - 1] ?? 2) / 2));
   const size = firstRound >= 5 ? 's3' : firstRound >= 3 ? 's2' : 's1';
   if (!rounds) return <div className="w-card wl-loading">A sorsolás után itt lesz az ágrajz</div>;
   return (
-    <div className={`w-card br ${size}${champ ? ' has-champ' : ''}${start > 1 ? ' big' : ''}`} style={{ '--n': Math.max(1, firstRound) } as React.CSSProperties}>
+    <div className={`w-card br ${size}${champ ? ' has-champ' : ''}${start > 1 ? ' big' : ''}${clean ? '' : ' free'}`} style={{ '--n': Math.max(1, firstRound) } as React.CSSProperties}>
       {start > 1 && (
         <div className="br-col br-pre">
           <div className="br-head">{start === 2 ? '1. kör' : 'Selejtezők'}</div>
@@ -289,7 +295,15 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
         </div>
       )}
       {Array.from({ length: rounds - start + 1 }, (_, i) => i + start).map((r) => {
-        const list = all.filter((m) => m.round === r);
+        const made = all.filter((m) => m.round === r);
+        // Rounds not created yet show empty boxes, as many as that round will have.
+        const due = Math.ceil((perRound[r - 1] ?? 2) / 2);
+        const list: XMatch[] = made.length
+          ? made
+          : Array.from({ length: due }, (_, i) => ({
+              id: `ph-${game}-${r}-${i}`, game, round: r, slot: i, a_id: null, b_id: null, winner_id: null, score_a: 0, score_b: 0,
+              status: 'waiting' as const, bye: false, started_at: null, finished_at: null,
+            }));
         return (
           <div key={r} className="br-col">
             <div className="br-head">{roundLabel(r, rounds)}</div>
