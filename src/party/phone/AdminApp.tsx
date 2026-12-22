@@ -144,6 +144,7 @@ const Console: React.FC<{ pin: string; onLogout: () => void }> = ({ pin, onLogou
   const status = data.games[game];
   const players = playersOf(data, game);
   const matches = matchesOf(data, game).filter((m) => !m.bye);
+  const byes = matchesOf(data, game).filter((m) => m.bye && !matchesOf(data, game).some((x) => x.round > m.round));
   const rounds = roundsOf(data, game);
   const live = matches.find((m) => m.status === 'live') ?? null;
   const ready = matches.filter((m) => m.status === 'ready');
@@ -310,6 +311,26 @@ const Console: React.FC<{ pin: string; onLogout: () => void }> = ({ pin, onLogou
               }
             }}
           />
+        )}
+
+        {byes.length > 0 && (
+          <div className="card" style={{ gap: 8 }}>
+            <b style={{ fontWeight: 500 }}>Továbbjut ebben a körben</b>
+            <div className="list div">
+              {byes.map((m) => {
+                const p = playerById(data, m.a_id);
+                return (
+                  <div key={m.id} className="li">
+                    <Avatar player={p} size="sm" />
+                    <span className="tx">
+                      <b>{p?.name ?? '?'}</b>
+                      <span>Nincs ellenfele, a következő késő jelentkező ellene játszik</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         {ready.length > 0 && (

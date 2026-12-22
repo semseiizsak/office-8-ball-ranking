@@ -286,7 +286,7 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
   // never hides the match that is on.
   const order = { live: 0, ready: 1, waiting: 2, done: 3 } as const;
   const early = start > 1
-    ? all.filter((m) => m.round < start && !m.bye).sort((a, b) => order[a.status] - order[b.status] || a.round - b.round || a.slot - b.slot)
+    ? all.filter((m) => m.round < start).sort((a, b) => order[a.status] - order[b.status] || Number(a.bye) - Number(b.bye) || a.round - b.round || a.slot - b.slot)
     : [];
   const firstRound = Math.max(all.filter((m) => m.round === start).length, Math.ceil((perRound[start - 1] ?? 2) / 2));
   const size = firstRound >= 5 ? 's3' : firstRound >= 3 ? 's2' : 's1';
@@ -315,7 +315,7 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
                     </span>
                     <span className="sc">{m.game === 'pool' || m.status === 'waiting' || m.status === 'ready' ? 'vs' : `${m.score_a}:${m.score_b}`}</span>
                     <span className={`side r ${cls(m.b_id)}`}>
-                      <span className="nm">{b?.name ?? '?'}</span>
+                      <span className="nm">{m.bye ? 'Továbbjut' : b?.name ?? '?'}</span>
                       {face(b, 'nervous')}
                     </span>
                     {split && split.total > 0 && (
