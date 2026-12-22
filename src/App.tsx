@@ -80,6 +80,7 @@ const LOCAL_PLAYER_KEY = 'office_8ball_current_player_id';
 const LEADERBOARD_SNAPSHOT_KEY = 'office_8ball_leaderboard_snapshot_v1';
 /** How long to wait for the first load before telling the user it is not coming. */
 const LOAD_TIMEOUT_MS = 15_000;
+const LOAD_ATTEMPTS = 3;
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('leaderboard');
@@ -322,7 +323,8 @@ export default function App() {
         );
       });
 
-    async function loadData() {
+    async function loadData(attempt = 1) {
+      let retrying = false;
       try {
         // Matches and challenges arrive through the live feeds the app keeps
         // open anyway. Reading them once up front and then again through the
@@ -388,8 +390,17 @@ export default function App() {
         );
       } catch (error) {
         if (cancelled) return;
-        console.error('Failed to load league data:', error);
         const code = (error as { code?: string } | null)?.code;
+        // A phone waking up or switching networks often drops the first
+        // connection. Try a few more times before showing the error screen.
+        if ((code === 'unavailable' || code === 'deadline-exceeded') && attempt < LOAD_ATTEMPTS) {
+          console.warn(`League load failed (${code}), retrying:`, error);
+          liveFeeds.splice(0).forEach((stop) => stop());
+          window.setTimeout(() => !cancelled && loadData(attempt + 1), attempt * 1500);
+          retrying = true;
+          return;
+        }
+        console.error('Failed to load league data:', error);
         setLoadError(
           code === 'resource-exhausted'
             ? 'Firestore: quota exceeded.'
@@ -400,7 +411,7 @@ export default function App() {
             : 'Could not reach the league database.'
         );
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled && !retrying) setIsLoading(false);
       }
     }
 
