@@ -30,7 +30,7 @@ const pairsOf = (players: ShowPlayer[], pairs?: DrawPair[]): DrawPair[] =>
   pairs ?? Array.from({ length: Math.ceil(players.length / 2) }, (_, i) => [players[i * 2], players[i * 2 + 1]] as const);
 
 const PairList: React.FC<{ title: string; pairs: DrawPair[]; drawn: ShowPlayer[] }> = ({ title, pairs, drawn }) => (
-  <div className={`w-card sh-pairs${pairs.length > 8 ? ' dense' : ''}`}>
+  <div className={`w-card sh-pairs${pairs.length > 8 ? ' dense' : ''}${pairs.length > 12 ? ' tight' : ''}`}>
     <p className="sh-h">{title}</p>
     {pairs.map(([a, b], i) => {
       const aIn = drawn.includes(a);

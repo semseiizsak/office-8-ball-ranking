@@ -12,6 +12,7 @@ import {
   phoneUrl,
   playerById,
   playersOf,
+  Reaction,
   REACTIONS,
   roundLabel,
   roundsOf,
@@ -26,6 +27,7 @@ import {
 } from '../api';
 import { Confetti, ConfettiHandle, Snow } from '../effects';
 import { PartyAvatar } from '../PartyAvatar';
+import { useDemoParty } from './demoParty';
 import type { Mood } from '../face/face';
 import { CallUp, Champion, drawEvery, DrawPair, FifaDraw, Goal, KnockedOut, PoolDraw, ShowPlayer, Upset, Versus } from '../show/ShowScenes';
 import '../party.css';
@@ -227,7 +229,8 @@ const BracketBox: React.FC<{ match: XMatch; data: PartyData; next: boolean }> = 
   const a = playerById(data, match.a_id);
   const b = playerById(data, match.b_id);
   const live = match.status === 'live';
-  const started = !match.bye && (live || match.status === 'done');
+  // Pool keeps no score, only who won.
+  const started = match.game === 'fifa' && !match.bye && (live || match.status === 'done');
   const state = (id: string | null): 'win' | 'lose' | '' => (match.winner_id ? (match.winner_id === id ? 'win' : 'lose') : '');
   const split = live ? voteSplit(data, match) : null;
   return (
@@ -255,19 +258,44 @@ const Bracket: React.FC<{ game: Game; data: PartyData }> = ({ game, data }) => {
   const firstReady = all.find((m) => m.status === 'ready')?.id ?? null;
   const final = finalMatch(data, game);
   const champ = final?.status === 'done' ? playerById(data, final.winner_id) : null;
-  const firstRound = all.filter((m) => m.round === 1).length;
+  // Option B for big fields (17+): the early rounds become a compact list of
+  // the real matches, and the drawn bracket starts at the round of 16.
+  const start = rounds >= 5 ? rounds - 3 : 1;
+  const early = start > 1 ? all.filter((m) => m.round < start && !m.bye) : [];
+  const firstRound = all.filter((m) => m.round === start).length;
   const size = firstRound >= 5 ? 's3' : firstRound >= 3 ? 's2' : 's1';
   if (!rounds) return <div className="w-card wl-loading">A sorsolás után itt lesz az ágrajz</div>;
   return (
-    <div className={`w-card br ${size}${champ ? ' has-champ' : ''}`} style={{ '--n': Math.max(1, firstRound) } as React.CSSProperties}>
-      {Array.from({ length: rounds }, (_, i) => i + 1).map((r) => {
+    <div className={`w-card br ${size}${champ ? ' has-champ' : ''}${start > 1 ? ' big' : ''}`} style={{ '--n': Math.max(1, firstRound) } as React.CSSProperties}>
+      {start > 1 && (
+        <div className="br-col br-pre">
+          <div className="br-head">{start === 2 ? '1. kör' : 'Selejtezők'}</div>
+          <Pan>
+            <div className="br-pre-list">
+              {early.map((m) => {
+                const a = playerById(data, m.a_id);
+                const b = playerById(data, m.b_id);
+                const cls = (pid: string | null) => (m.winner_id ? (m.winner_id === pid ? 'w' : 'l') : '');
+                return (
+                  <div key={m.id} className={`br-pre-row ${m.status}${m.id === firstReady ? ' next' : ''}`}>
+                    <span className={`nm ${cls(m.a_id)}`}>{a?.name ?? '?'}</span>
+                    <span className="sc">{m.game === 'pool' || m.status === 'waiting' || m.status === 'ready' ? 'vs' : `${m.score_a}:${m.score_b}`}</span>
+                    <span className={`nm r ${cls(m.b_id)}`}>{b?.name ?? '?'}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </Pan>
+        </div>
+      )}
+      {Array.from({ length: rounds - start + 1 }, (_, i) => i + start).map((r) => {
         const list = all.filter((m) => m.round === r);
         return (
           <div key={r} className="br-col">
             <div className="br-head">{roundLabel(r, rounds)}</div>
             <div className="br-body">
               {list.map((m) => (
-                <div key={m.id} className={`br-cell${r > 1 ? ' in' : ''}${r < rounds || champ ? ' out' : ''}${r < rounds ? (m.slot % 2 === 0 ? ' top' : ' bot') : ''}`}>
+                <div key={m.id} className={`br-cell${r > start ? ' in' : ''}${r < rounds || champ ? ' out' : ''}${r < rounds ? (m.slot % 2 === 0 ? ' top' : ' bot') : ''}`}>
                   <BracketBox match={m} data={data} next={m.id === firstReady} />
                 </div>
               ))}
@@ -443,8 +471,15 @@ const CueScene: React.FC<{ cue: XCue; data: PartyData; burst: (x: number, y: num
 
 const STATUS_LABEL = { signup: 'Jelentkezés', live: 'Élőben', done: 'Vége' } as const;
 
+/** `?sim=20` plays a pretend tournament in this tab only (see demoParty). */
+const SIM = Number(new URLSearchParams(window.location.search).get('sim')) || 0;
+
 export const WallApp: React.FC = () => {
-  const data = usePartyData();
+  const live = usePartyData();
+  const pushCueRef = useRef<(cue: XCue) => void>(() => undefined);
+  const addReactionRef = useRef<(r: Reaction) => void>(() => undefined);
+  const sim = useDemoParty(SIM, (c) => pushCueRef.current(c), (r) => addReactionRef.current(r));
+  const data = SIM ? sim ?? { ...live, players: [], matches: [], votes: [], tipsters: [], games: { fifa: 'signup', pool: 'signup' } } : live;
   const now = useNow(1000);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -479,10 +514,14 @@ export const WallApp: React.FC = () => {
 
   /* Show moments: one at a time, in the order the server wrote them. */
   const [queue, setQueue] = useState<XCue[]>([]);
-  useCues((cue) => {
+  const pushCue = (cue: XCue) => {
     // Fun polls are switched off; old cues of that kind are ignored.
     if (cue.kind === 'poll' || cueDuration(cue) === 0) return;
     setQueue((q) => [...q, cue]);
+  };
+  pushCueRef.current = pushCue;
+  useCues((cue) => {
+    if (!SIM) pushCue(cue);
   });
   const current = queue[0] ?? null;
   useEffect(() => {
@@ -496,7 +535,7 @@ export const WallApp: React.FC = () => {
   /* Reactions from phones. */
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const floaterId = useRef(0);
-  useReactions((r) => {
+  const addReaction = (r: Reaction) => {
     if (r.game !== 'fifa' && r.game !== 'pool') return;
     const emoji = REACTIONS.find((x) => x.kind === r.kind)?.emoji;
     if (!emoji) return;
@@ -505,6 +544,10 @@ export const WallApp: React.FC = () => {
     const x = reactionX(dataRef.current, r.game);
     setFloaters((list) => [...list.slice(-39), { id, game: r.game, emoji, name: r.name, x, dur }]);
     window.setTimeout(() => setFloaters((list) => list.filter((f) => f.id !== id)), dur + 100);
+  };
+  addReactionRef.current = addReaction;
+  useReactions((r) => {
+    if (!SIM) addReaction(r);
   });
 
   /* Fullscreen, test moment, idle cursor, screen kept awake. */

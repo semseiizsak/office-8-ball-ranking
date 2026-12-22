@@ -561,7 +561,7 @@ const MatchCard: React.FC<{ data: PartyData; match: XMatch; device: string; mine
           <Avatar player={a} size="xl" />
           <b>{a?.name ?? '?'}</b>
         </div>
-        {match.status === 'live' ? (
+        {match.status === 'live' && match.game === 'fifa' ? (
           <span className="xp-score">
             {match.score_a}:{match.score_b}
           </span>
@@ -688,7 +688,7 @@ const Bracket: React.FC<{ data: PartyData; game: Game }> = ({ data, game }) => {
                       <span className={cls(m.b_id)}>{b?.name ?? '?'}</span>
                     </span>
                     {m.status === 'live' && <span className="pill ok">Most</span>}
-                    {m.status === 'done' && (
+                    {m.status === 'done' && m.game === 'fifa' && (
                       <span className="val num">
                         {m.score_a}:{m.score_b}
                       </span>

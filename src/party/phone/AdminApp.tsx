@@ -362,7 +362,7 @@ const MatchRow: React.FC<{ data: PartyData; match: XMatch; label: string; childr
         </b>
         <span>
           {label}
-          {match.status === 'done' ? `, ${match.score_a}:${match.score_b}` : ''}
+          {match.status === 'done' && match.game === 'fifa' ? `, ${match.score_a}:${match.score_b}` : ''}
         </span>
       </span>
       {children}
@@ -400,16 +400,20 @@ const LiveControl: React.FC<{
             <b style={{ fontWeight: 500, display: 'block' }}>{p?.name ?? '?'}</b>
             <span className="lbl">{side === 'a' ? split.a : split.b} tipp</span>
           </span>
-          <button className="ib o" type="button" aria-label={`${p?.name ?? ''} pont le`} disabled={!!busy} onClick={() => onScore(side, -1)}>
-            <Icon n="minus" />
-          </button>
-          <span className="kpi-n md" style={{ minWidth: 32, textAlign: 'center' }}>{score}</span>
-          <button className="ib gr" type="button" aria-label={`${p?.name ?? ''} pont fel`} disabled={!!busy} onClick={() => onScore(side, 1)}>
-            <Icon n="plus" />
-          </button>
+          {match.game === 'fifa' && (
+            <>
+              <button className="ib o" type="button" aria-label={`${p?.name ?? ''} gól le`} disabled={!!busy} onClick={() => onScore(side, -1)}>
+                <Icon n="minus" />
+              </button>
+              <span className="kpi-n md" style={{ minWidth: 32, textAlign: 'center' }}>{score}</span>
+              <button className="ib gr" type="button" aria-label={`${p?.name ?? ''} gól`} disabled={!!busy} onClick={() => onScore(side, 1)}>
+                <Icon n="plus" />
+              </button>
+            </>
+          )}
         </div>
       ))}
-      <p className="lbl">A plusz gomb gólt vagy nyert frame-et jelez a falon.</p>
+      <p className="lbl">{match.game === 'fifa' ? 'A plusz gomb gólt jelez a falon.' : 'Biliárdban nincs pontszám, csak a győztest jelöld.'}</p>
       <button className={`btn s full${busy === 'callup' ? ' loading' : ''}`} type="button" onClick={onCallup}>
         <Icon n="megaphone" />
         Szólítás újra

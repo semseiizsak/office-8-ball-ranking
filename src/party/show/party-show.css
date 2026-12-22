@@ -90,9 +90,9 @@
 
 /* ---------- Moments ---------- */
 .sh-moment { display: grid; place-items: center; align-content: center; gap: calc(var(--u) * 2.4); text-align: center; }
-.sh-goal { font-size: calc(var(--u) * 14); font-weight: 900; letter-spacing: -.05em; line-height: .9; animation: sh-goal 1100ms cubic-bezier(.34, 1.8, .64, 1) 500ms both; }
+.sh-goal { font-size: calc(var(--u) * 11); font-weight: 900; letter-spacing: -.05em; line-height: .9; animation: sh-goal 1100ms cubic-bezier(.34, 1.8, .64, 1) 500ms both; }
 @keyframes sh-goal { 0% { opacity: 0; transform: scale(5) rotate(-12deg); } 60% { opacity: 1; transform: scale(.9) rotate(3deg); } 100% { transform: none; } }
-.sh-score { flex-direction: row; align-items: center; gap: calc(var(--u) * 4); padding: calc(var(--u) * 2) calc(var(--u) * 4); }
+.sh-score { display: flex; flex-direction: row; max-width: 92%; align-items: center; gap: calc(var(--u) * 4); padding: calc(var(--u) * 2) calc(var(--u) * 4); }
 .sh-score-p { display: flex; align-items: center; gap: calc(var(--u) * 1.2); font-size: calc(var(--u) * 3); font-weight: 900; }
 .sh-score-av { width: calc(var(--u) * 6) !important; height: calc(var(--u) * 6) !important; font-size: calc(var(--u) * 2) !important; }
 .sh-score-n { font-size: calc(var(--u) * 7); font-weight: 900; letter-spacing: -.04em; animation: w-bump 700ms cubic-bezier(.34, 1.56, .64, 1); }
@@ -138,3 +138,9 @@
 /* Upset: the winner laughing, the favourite in shock */
 .sh-upset-faces { display: flex; justify-content: center; gap: calc(var(--u) * 4); margin: calc(var(--u) * 1.6) 0; }
 .sh-upset-av { width: calc(var(--u) * 13) !important; height: calc(var(--u) * 13) !important; font-size: calc(var(--u) * 4) !important; box-shadow: 0 0 0 calc(var(--u) * .5) #111111; }
+
+/* 13 to 16 pairs: slimmer rows so the whole draw fits its card. */
+.sh-pairs.tight { gap: calc(var(--u) * .45); max-height: 100%; overflow: hidden; }
+.sh-pairs.tight .sh-pair { padding: calc(var(--u) * .3) calc(var(--u) * .5); gap: calc(var(--u) * .6); }
+.sh-pairs.tight .sh-slot { font-size: calc(var(--u) * 1.15); }
+.sh-pairs.tight .sh-slot .av { width: calc(var(--u) * 2.2); height: calc(var(--u) * 2.2); font-size: calc(var(--u) * .9); }
