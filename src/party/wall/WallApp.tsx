@@ -110,7 +110,7 @@ const SignupHalf: React.FC<{ game: Game; data: PartyData; now: number; fresh: Se
           <div className="w-empty">Még senki. Légy te az első 👀</div>
         ) : (
           <Pan>
-            <div className={`wl-ent-grid${players.length <= 6 ? ' big' : ''}${players.length > 12 ? ' dense' : ''}${players.length > 24 ? ' tiny' : ''}`}>
+            <div className={`wl-ent-grid${players.length <= 10 ? ' big' : ''}${players.length > 12 ? ' dense' : ''}${players.length > 24 ? ' tiny' : ''}`}>
               {players.map((p) => (
                 <div key={p.id} className={`wl-ent${fresh.has(p.id) ? ' fresh' : ''}`}>
                   <EntrantFace name={p.name} src={p.photo} fresh={fresh.has(p.id)} />
